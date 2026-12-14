@@ -6,27 +6,24 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
 import 'package:geolocator/geolocator.dart';
 import '../theme/colors.dart';
-import '../widgets/shared.dart';
 import '../widgets/app_drawer.dart';
 import 'package:image_picker/image_picker.dart';
 import 'smart_scan_screen.dart';
 import '../services/offline_mesh_service.dart';
-import '../core/crypto/identity_manager.dart';
-import '../data/local/message_store.dart';
 
 class SosScreen extends StatefulWidget {
-  const SosScreen({super.key});
+  const SosScreen({super.key, this.readLocation});
+
+  final Future<Position?> Function()? readLocation;
 
   @override
   State<SosScreen> createState() => _SosScreenState();
 }
 
-class _SosScreenState extends State<SosScreen>
-    with SingleTickerProviderStateMixin {
+class _SosScreenState extends State<SosScreen> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _desc = TextEditingController();
   String _selected = 'Medical';
-  late AnimationController _pulse;
 
   final ImagePicker _picker = ImagePicker();
   final List<XFile> _mediaFiles = [];
@@ -38,38 +35,44 @@ class _SosScreenState extends State<SosScreen>
   bool _hasScanData = false;
   bool _isSending = false;
   Position? _currentPosition;
+  bool _locating = true;
   @override
   void initState() {
     super.initState();
-    _pulse = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-    _initLocation();
+    unawaited(_loadLocation());
   }
 
-  Future<void> _initLocation() async {
-    try {
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
-        Position position = await Geolocator.getCurrentPosition();
-        if (mounted) {
-          setState(() {
-            _currentPosition = position;
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('SOS location error: $e');
+  static Future<Position?> _readDeviceLocation() async {
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
     }
+    if (permission != LocationPermission.whileInUse &&
+        permission != LocationPermission.always) {
+      return null;
+    }
+    return Geolocator.getCurrentPosition(
+      locationSettings:
+          const LocationSettings(timeLimit: Duration(seconds: 12)),
+    );
+  }
+
+  Future<void> _loadLocation() async {
+    Position? position;
+    try {
+      position = await (widget.readLocation ?? _readDeviceLocation)();
+    } catch (error) {
+      debugPrint('SOS location unavailable: ${error.runtimeType}');
+    }
+    if (!mounted) return;
+    setState(() {
+      _currentPosition = position;
+      _locating = false;
+    });
   }
 
   @override
   void dispose() {
-    _pulse.dispose();
     _desc.dispose();
     super.dispose();
   }
@@ -120,38 +123,25 @@ class _SosScreenState extends State<SosScreen>
       drawer: const AppDrawer(),
       body: Column(
         children: [
-          const NewsTicker(
-            text:
-                'URGENT: SYSTEM OVERRIDE ACTIVE - EMERGENCY RESPONSE MODE ENABLED - COORDINATES LOCKING - PRIORITY 1 CONNECTION -',
-            bg: C.errorContainer,
-            fg: C.onErrorContainer,
-          ),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 32, 24, 120),
               child: Column(
                 children: [
-                  GestureDetector(
-                    onDoubleTap: () async {
-                      // We use doubleTap as Flutter doesn't have native tripleTap.
-                      // Alternatively, implement a tap counter.
-                      await _emergencyWipe();
-                    },
-                    child: const Text(
-                      'Report SOS',
-                      style: TextStyle(
-                        fontFamily: 'SpaceGrotesk',
-                        fontWeight: FontWeight.w900,
-                        fontSize: 48,
-                        letterSpacing: -2,
-                        color: Colors.white,
-                        height: 1,
-                      ),
+                  const Text(
+                    'Report SOS',
+                    style: TextStyle(
+                      fontFamily: 'SpaceGrotesk',
+                      fontWeight: FontWeight.w900,
+                      fontSize: 48,
+                      letterSpacing: -2,
+                      color: Colors.white,
+                      height: 1,
                     ),
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Direct uplink to tactical command',
+                    'Prepare and save your emergency report',
                     style: TextStyle(
                       fontFamily: 'Inter',
                       fontWeight: FontWeight.w500,
@@ -254,7 +244,7 @@ class _SosScreenState extends State<SosScreen>
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'BY CLICKING SEND, YOUR DATA IS TRANSMITTED VIA SECURE TACTICAL UPLINK.',
+                    'The app saves your report on this device and attempts delivery.',
                     style: TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 10,
@@ -459,121 +449,46 @@ class _SosScreenState extends State<SosScreen>
   }
 
   Widget _locationCard() {
+    final position = _currentPosition;
+    final coordinates = position == null
+        ? null
+        : '${position.latitude.abs().toStringAsFixed(4)} ${position.latitude < 0 ? 'S' : 'N'}, '
+            '${position.longitude.abs().toStringAsFixed(4)} ${position.longitude < 0 ? 'W' : 'E'}';
+    final status = _locating
+        ? 'Checking location…'
+        : coordinates ?? 'Location unavailable';
+
     return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: C.surfaceLow,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            child: Container(
-              width: 3,
-              decoration: const BoxDecoration(
-                color: C.primary,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(12),
-                  bottomLeft: Radius.circular(12),
-                ),
-              ),
-            ),
+          const Text('Location', style: TextStyle(color: C.outline)),
+          const SizedBox(height: 4),
+          Semantics(
+            liveRegion: true,
+            child: Text(status,
+                style: const TextStyle(color: Colors.white, fontSize: 17)),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'GEO-LOCATION ACTIVE',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 2.5,
-                            color: C.outline,
-                          ),
-                        ),
-                        SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(Icons.location_on, color: C.primary, size: 16),
-                            SizedBox(width: 4),
-                            Text(
-                              _currentPosition != null 
-                                ? '${_currentPosition!.latitude.toStringAsFixed(4)} N, ${_currentPosition!.longitude.toStringAsFixed(4)} W'
-                                : '34.0522 N, 118.2437 W',
-                              style: const TextStyle(
-                                fontFamily: 'SpaceGrotesk',
-                                fontWeight: FontWeight.w700,
-                                fontSize: 17,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    AnimatedBuilder(
-                      animation: _pulse,
-                      builder: (_, __) => Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: C.surfaceHighest,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: C.error
-                                    .withOpacity(0.4 + _pulse.value * 0.6),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Text(
-                              'LIVE',
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1,
-                                color: C.onSurface,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: C.surfaceHigh,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child:
-                      CustomPaint(painter: _MapGrid(), child: const Center()),
-                ),
-              ],
+          if (!_locating && position == null) ...[
+            const SizedBox(height: 4),
+            const Text(
+              'You can still save a report without GPS. Add a location in the description if you know it.',
+              style: TextStyle(color: C.onSurfaceVar),
             ),
-          ),
+            TextButton(
+              onPressed: () {
+                setState(() => _locating = true);
+                unawaited(_loadLocation());
+              },
+              child: const Text('Retry location'),
+            ),
+          ],
         ],
       ),
     );
@@ -864,53 +779,4 @@ class _SosScreenState extends State<SosScreen>
       ),
     );
   }
-
-  Future<void> _emergencyWipe() async {
-    // Perform emergency data wipe
-    await IdentityManager().wipeData();
-    MessageStore().wipeAllData();
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'EMERGENCY WIPE EXECUTED. ALL LOCAL DATA DESTROYED.',
-          style: TextStyle(fontFamily: 'SpaceGrotesk', fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.redAccent,
-      ),
-    );
-  }
-}
-
-class _MapGrid extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()
-      ..color = const Color(0xFF222222)
-      ..strokeWidth = 1;
-    for (double x = 0; x < size.width; x += 20) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), p);
-    }
-    for (double y = 0; y < size.height; y += 20) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
-    }
-    canvas.drawCircle(
-      Offset(size.width / 2, size.height / 2),
-      5,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.fill,
-    );
-    canvas.drawCircle(
-      Offset(size.width / 2, size.height / 2),
-      12,
-      Paint()
-        ..color = Colors.white.withOpacity(0.2)
-        ..style = PaintingStyle.fill,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_) => false;
 }
