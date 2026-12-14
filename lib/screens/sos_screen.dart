@@ -6,7 +6,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
 import 'package:geolocator/geolocator.dart';
 import '../theme/colors.dart';
-import '../widgets/shared.dart';
 import '../widgets/app_drawer.dart';
 import 'package:image_picker/image_picker.dart';
 import 'smart_scan_screen.dart';
