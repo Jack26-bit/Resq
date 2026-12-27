@@ -153,204 +153,75 @@ class ResQAppBar extends StatelessWidget implements PreferredSizeWidget {
 // ─── Bottom Nav Bar ───────────────────────────────────────────────────────────
 class ResQBottomNav extends StatelessWidget {
   final int activeIndex;
-  final Function(int) onTap;
+  final ValueChanged<int> onTap;
 
-  const ResQBottomNav({super.key, required this.activeIndex, required this.onTap});
+  const ResQBottomNav({
+    super.key,
+    required this.activeIndex,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    const items = [
-      {'icon': Icons.dashboard_outlined, 'activeIcon': Icons.dashboard, 'label': 'HOME'},
-      {'icon': Icons.sos_outlined, 'activeIcon': Icons.sos, 'label': 'SOS'},
-      {'icon': Icons.chat_bubble_outline, 'activeIcon': Icons.chat_bubble, 'label': 'MESH'},
-      {'icon': Icons.smart_toy_outlined, 'activeIcon': Icons.smart_toy, 'label': 'AI'},
-    ];
-
-    return Container(
-      decoration: BoxDecoration(
-        color: C.surfaceLowest.withValues(alpha: 0.96),
-        border: Border(top: BorderSide(color: C.outlineVar.withValues(alpha: 0.6))),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.5),
-            blurRadius: 28,
-            offset: const Offset(0, -12),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 72,
-          child: Row(
-            children: List.generate(items.length, (i) {
-              final item = items[i];
-              final isActive = activeIndex == i;
-              return Expanded(
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () => onTap(i),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: isActive ? C.surfaceMid : Colors.transparent,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isActive
-                              ? C.primary.withValues(alpha: 0.35)
-                              : Colors.transparent,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            isActive
-                                ? item['activeIcon'] as IconData
-                                : item['icon'] as IconData,
-                            color: isActive ? C.primary : C.onSurfaceVar,
-                            size: 22,
-                          ),
-                          const SizedBox(height: 4),
-                          AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 220),
-                            style: TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 9,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.2,
-                              color: isActive ? C.primary : C.onSurfaceVar,
-                            ),
-                            child: Text(item['label'] as String),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
+    return NavigationBar(
+      selectedIndex: activeIndex,
+      onDestinationSelected: onTap,
+      backgroundColor: C.surfaceLowest,
+      indicatorColor: C.primaryContainer,
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.dashboard_outlined),
+          selectedIcon: Icon(Icons.dashboard),
+          label: 'Home',
         ),
-      ),
+        NavigationDestination(
+          icon: Icon(Icons.sos_outlined),
+          selectedIcon: Icon(Icons.sos, color: C.error),
+          label: 'SOS',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.chat_bubble_outline),
+          selectedIcon: Icon(Icons.chat_bubble),
+          label: 'Mesh',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.smart_toy_outlined),
+          selectedIcon: Icon(Icons.smart_toy),
+          label: 'AI',
+        ),
+      ],
     );
   }
 }
 
-// ─── Hybrid Link Header ─────────────────────────────────────────────────────
-class HybridLinkHeader extends StatelessWidget {
-  const HybridLinkHeader({super.key});
+class ResqShellHeader extends StatelessWidget {
+  const ResqShellHeader({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 720;
-        final statusIcons = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_done, color: C.green, size: 16),
-            const SizedBox(width: 4),
-            Icon(Icons.signal_cellular_alt, color: C.info, size: 16),
-          ],
-        );
-
-        return Container(
-          decoration: BoxDecoration(
-            color: C.surfaceLowest.withValues(alpha: 0.92),
-            border: Border(bottom: BorderSide(color: C.outlineVar.withValues(alpha: 0.6))),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.4),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
+    return Material(
+      color: C.surfaceLowest,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: 'Open menu',
+                onPressed: () => Scaffold.of(context).openDrawer(),
+                icon: const Icon(Icons.menu),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.shield_outlined, color: C.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('ResQ', style: Theme.of(context).textTheme.titleLarge),
               ),
             ],
           ),
-          child: SafeArea(
-            bottom: false,
-            child: SizedBox(
-              height: isCompact ? 64 : 56,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Builder(
-                      builder: (ctx) => InkResponse(
-                        onTap: () => Scaffold.of(ctx).openDrawer(),
-                        radius: 22,
-                        child: const Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Icon(Icons.menu, color: C.onSurface, size: 24),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.center,
-                        child: Wrap(
-                          alignment: WrapAlignment.center,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 12,
-                          runSpacing: 6,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.wifi_tethering, color: C.info, size: 16),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'RESQ HYBRID LINK',
-                                  style: const TextStyle(
-                                    fontFamily: 'SpaceGrotesk',
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12,
-                                    letterSpacing: 2,
-                                    color: C.info,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: C.info.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: C.info.withValues(alpha: 0.3)),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.group, color: C.info, size: 12),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    '14 PEERS NEARBY',
-                                    style: TextStyle(
-                                      fontFamily: 'Inter',
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w700,
-                                      color: C.info,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (isCompact) statusIcons,
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (!isCompact) statusIcons,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

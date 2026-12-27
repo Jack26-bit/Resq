@@ -111,12 +111,12 @@ class _AppShellState extends State<AppShell> {
   late int _navIndex;
 
   // Screens in the shell — order must match nav items
-  static const _pages = [
-    HomeScreen(),
-    SosScreen(),
-    MeshChatScreen(),
-    AiHelpScreen(),
-  ];
+  List<Widget> get _pages => [
+        HomeScreen(onOpenSos: () => setState(() => _navIndex = 1)),
+        const SosScreen(),
+        const MeshChatScreen(),
+        const AiHelpScreen(),
+      ];
 
   @override
   void initState() {
@@ -131,7 +131,7 @@ class _AppShellState extends State<AppShell> {
       drawer: const AppDrawer(),
       body: Column(
         children: [
-          const HybridLinkHeader(),
+          const ResqShellHeader(),
           Expanded(
             child: IndexedStack(
               index: _navIndex,
