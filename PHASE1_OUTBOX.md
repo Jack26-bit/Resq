@@ -16,5 +16,56 @@ The SOS screen defaults to GPS omitted; explicit refresh and approximate opt-in,
 
 ## Remaining release blockers
 - Run Flutter pub get/analyze/test/web build; verify narrow entry and provider/deep-link isolation, actual SQLite restart/kill with synthetic fixtures on Android/iOS, backoff/expiry and owner switch, actual browser IndexedDB blocked/open retry and malformed row isolation. The browser open failure cache is fixed; corrupted outer wrapper isolation remains unresolved. Confirm no local loss on crash, safe owner transitions, attachment partial retry, and retention/delete policy. Draft persistence, per-record history UI, actual peer ACK and multi-hop proof are later work; no simulated behavior is evidence of physical delivery.
-- Run local demo emulator only: `npm --prefix tools/rules-check install` then `firebase emulators:exec --project demo-resq-local --config firebase.rules-test.json --only firestore,storage "npm --prefix tools/rules-check test"`. No real contacts, coordinates, accounts, deployment, billing or production credentials. Rules hardened in repository only, not deployed. Test storage permissions, partial upload and auth switching separately before any real use.
+- Run local demo emulator only: `npm --prefix tools/rules-check install` then `firebase emulators:exec --project demo-resq-local --config firebase.phase1-test.json --only auth,firestore,storage "npm --prefix tools/rules-check test"`. Use fictional test accounts and reports. The suite uses separate loopback ports (29099, 28080, 29199) to preserve the running preview; covers local auth, stable report-ID idempotency and selected Firestore and Storage permissions. Partial upload recovery and device tests remain separate checks.
 - Existing dependency lock resolution/CI and physical Android/Play validation remain pending. Do not ship this review candidate.
+
+
+## Android Phase 1 walkthrough (local demo, no real data)
+
+For the automated checks, start the isolated Firebase emulators with
+`firebase.phase1-test.json`. Run the browser data-path test with
+`flutter test --platform chrome --dart-define=RESQ_FIREBASE_TESTS=true test/firebase_web_smoke_test.dart`.
+For the Android integration test, route the test emulator's ports to the
+isolated Windows ports and run the Flutter test target:
+
+```powershell
+adb -s emulator-5554 reverse tcp:19099 tcp:29099
+adb -s emulator-5554 reverse tcp:18080 tcp:28080
+adb -s emulator-5554 reverse tcp:19199 tcp:29199
+flutter test integration_test/firebase_app_test.dart -d emulator-5554 --dart-define=RESQ_LOCAL_PREVIEW=true
+```
+
+The automated tests exercise Firestore SDK network toggling. The walkthrough
+below is the separate test for physical connectivity changes and process restart.
+
+Local verification passed on an Android API 35 emulator. The app created a
+fictional account and profile, queued an SOS while Firestore networking was
+disabled, and observed one server-confirmed report after reconnecting. The same
+test uploaded and retrieved a fixture image through the outbox and confirmed
+that a second account could access neither the report nor its attachment.
+
+Use the isolated Android debug APK documented in README and keep the existing
+preview's three emulators running. On the test emulator, create two fresh
+`phase1-<unique>-a@example.test` / `phase1-<unique>-b@example.test` accounts
+via the app UI with the fixed fictional password `ResqFixture2026!`. Sign out,
+then sign in as A. Force-stop and reopen the debug preview and confirm A's
+session is restored before continuing. Do not clear app data.
+
+- With the test Android emulator offline (disable both its Wi-Fi and mobile
+  data; do not change network settings on a real personal phone), create one
+  fictional report with description `PHASE1-<unique>`, no GPS and no attachment.
+  Review and confirm the local save; check the Emergency card & SOS queue.
+- Run the server assertion from Windows while Android is still offline:
+  `node tool/verify_android_report.mjs before <A-email> <B-email> PHASE1-<unique>`.
+  It must show zero owner-visible server reports.
+- Force-stop the isolated app (`adb shell am force-stop
+  com.example.resqnet_ai.localpreview`), launch it again without clearing
+  storage, and confirm both the restored account and one queued report.
+- Re-enable the test emulator network, let retry complete, and verify the
+  owner report list shows one server snapshot. Run the same server assertion
+  with `after`; it requires exactly one matching report and second-account
+  read, query and update denial. Retry again and run the assertion once more.
+- Sign out A, sign in B, check the UI reports and local queue are empty, then
+  sign out B and restart to check the login screen. Record the device/OS,
+  observed results, and any failures. Only mark device coverage when run on
+  Android; the separate rule suite is not a native app test.
