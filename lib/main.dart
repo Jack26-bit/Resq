@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart';
-import 'core/platform/webview_registration.dart'
-    if (dart.library.js_interop) 'core/platform/webview_registration_web.dart';
+
 import 'firebase_options.dart';
+
+import 'package:firebase_auth/firebase_auth.dart';
+
+import 'screens/demo_screen.dart';
 import 'theme/colors.dart';
 import 'screens/signup_screen.dart';
 import 'screens/login_screen.dart';
@@ -12,91 +14,159 @@ import 'screens/home_screen.dart';
 import 'screens/readiness_screen.dart';
 import 'screens/sos_screen.dart';
 import 'screens/live_map_screen.dart';
-import 'screens/community_screen.dart';
-import 'screens/ai_help_screen.dart';
-import 'screens/smart_scan_screen.dart';
 import 'screens/translate_screen.dart';
-import 'screens/voice_agent_screen.dart';
-import 'screens/mesh_chat_screen.dart';
-import 'screens/war_screen.dart';
 import 'widgets/shared.dart';
 import 'widgets/app_drawer.dart';
 import 'services/offline_mesh_service.dart';
-import 'widgets/global_ai_fab.dart';
-import 'screens/local_incidents_screen.dart';
-import 'screens/disaster_screen.dart';
-import 'core/crypto/identity_manager.dart';
 
 final GlobalKey<NavigatorState> globalNavigatorKey =
     GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  registerWebView();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: C.bg,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ),
   );
-  await IdentityManager().initialize();
-  OfflineMeshService().start();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.light,
-    systemNavigationBarColor: C.bg,
-    systemNavigationBarIconBrightness: Brightness.light,
-  ));
   runApp(const ResqApp());
 }
 
 class ResqApp extends StatelessWidget {
   const ResqApp({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      navigatorKey: globalNavigatorKey,
-      title: 'ResQ',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      darkTheme: buildTheme(),
-      themeMode: ThemeMode.dark,
-      builder: (context, child) {
-        if (kIsWeb) {
-          return child ?? const SizedBox.shrink();
-        }
+  // Default false: portfolio/demo builds cannot enable external providers,
+  // including via an initial route or deep link.
+  static const experimentalEnabled = bool.fromEnvironment('RESQ_EXPERIMENTAL');
 
-        return Stack(
-          children: [
-            Positioned.fill(child: child ?? const SizedBox.shrink()),
-            Positioned(
-              right: 16,
-              bottom: 16,
-              child: SafeArea(
-                child: GlobalAiFabs(navigatorKey: globalNavigatorKey),
-              ),
-            ),
-          ],
-        );
-      },
-      initialRoute: '/',
-      routes: {
-        '/': (_) => const SignupScreen(),
-        '/login': (_) => const LoginScreen(),
-        '/home': (_) => const AppShell(initialIndex: 0),
-        '/readiness': (_) => const ReadinessScreen(),
-        '/map': (_) => const LiveMapScreen(),
-        '/sos': (_) => const AppShell(initialIndex: 1),
-        '/ai_help': (_) => const AppShell(initialIndex: 3),
-        '/community': (_) => const CommunityScreen(),
-        '/local': (_) => const LocalIncidentsScreen(),
-        '/disaster': (_) => const DisasterScreen(),
-        '/war': (_) => const WarScreen(),
-        '/translate': (_) => const TranslateScreen(),
-        '/voice_agent': (_) => const VoiceAgentScreen(),
-        '/scan': (_) => const SmartScanScreen(),
-        '/mesh': (_) => const AppShell(initialIndex: 2),
-      },
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'ResQ',
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(),
+    darkTheme: buildTheme(),
+    themeMode: ThemeMode.dark,
+    home: const _DemoEntry(),
+    onUnknownRoute: (_) =>
+        MaterialPageRoute<void>(builder: (_) => const _DemoEntry()),
+  );
+}
+
+class _DemoEntry extends StatefulWidget {
+  const _DemoEntry();
+  @override
+  State<_DemoEntry> createState() => _DemoEntryState();
+}
+
+class _DemoEntryState extends State<_DemoEntry> {
+  bool _opening = false;
+  Future<void> _open() async {
+    if (_opening || !ResqApp.experimentalEnabled) return;
+    final allowed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Enable experimental services?'),
+        content: const Text(
+          'The configured Firebase project may be contacted. Anonymous authentication and report synchronization are experimental. No emergency response or delivery is guaranteed. Use only an authorized test project and fictional reports.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
     );
+    if (allowed != true || !mounted) return;
+    setState(() => _opening = true);
+    try {
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+      }
+      OfflineMeshService().start();
+      if (!mounted) return;
+      // Separate Navigator: public demo routes can never reach the service UI.
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const _ExperimentalApp()),
+      );
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Experimental setup unavailable. The offline simulation remains available.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
   }
+
+  @override
+  Widget build(BuildContext context) => DemoScreen(
+    onOpenExperimental: ResqApp.experimentalEnabled ? _open : null,
+    opening: _opening,
+  );
+}
+
+class _ExperimentalApp extends StatelessWidget {
+  const _ExperimentalApp();
+
+  Widget _signedIn(Widget child) =>
+      FirebaseAuth.instance.currentUser == null ? const SignupScreen() : child;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: globalNavigatorKey,
+    title: 'ResQ experimental',
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(),
+    darkTheme: buildTheme(),
+    themeMode: ThemeMode.dark,
+    initialRoute: '/',
+    routes: {
+      '/': (_) => const SignupScreen(),
+      '/login': (_) => const LoginScreen(),
+      '/home': (_) => _signedIn(const AppShell(initialIndex: 0)),
+      '/readiness': (_) => _signedIn(const ReadinessScreen()),
+      '/map': (_) => _signedIn(const LiveMapScreen()),
+      '/sos': (_) => _signedIn(const AppShell(initialIndex: 1)),
+      '/ai_help': (_) => const _PendingTool('AI provider'),
+      '/community': (_) => const _PendingTool('Community workflow'),
+      '/local': (_) => const _PendingTool('Local incidents'),
+      '/disaster': (_) => const _PendingTool('Disaster conditions'),
+      '/war': (_) => const _PendingTool('Conflict mode'),
+      '/translate': (_) => _signedIn(const TranslateScreen()),
+      '/voice_agent': (_) => const _PendingTool('Voice provider'),
+      '/scan': (_) => const _PendingTool('Smart scan provider'),
+      '/mesh': (_) => const _PendingTool('Nearby transport'),
+    },
+  );
+}
+
+class _PendingTool extends StatelessWidget {
+  const _PendingTool(this.name);
+  final String name;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(name)),
+    body: const Padding(
+      padding: EdgeInsets.all(24),
+      child: Text(
+        'Unavailable in this build pending provider, privacy and delivery validation.',
+      ),
+    ),
+  );
 }
 
 // ─── Persistent Shell with IndexedStack ──────────────────────────────────────
@@ -116,16 +186,20 @@ class _AppShellState extends State<AppShell> {
   // Lazily mount tools: startup must not request SOS location or start
   // Bluetooth discovery before the user opens those screens.
   List<Widget> get _pages => [
-        _visited.contains(0)
-            ? HomeScreen(
-                onOpenSos: () => _selectTab(1),
-                onOpenMesh: () => _selectTab(2),
-              )
-            : const SizedBox.shrink(),
-        _visited.contains(1) ? const SosScreen() : const SizedBox.shrink(),
-        _visited.contains(2) ? const MeshChatScreen() : const SizedBox.shrink(),
-        _visited.contains(3) ? const AiHelpScreen() : const SizedBox.shrink(),
-      ];
+    _visited.contains(0)
+        ? HomeScreen(
+            onOpenSos: () => _selectTab(1),
+            onOpenMesh: () => _selectTab(2),
+          )
+        : const SizedBox.shrink(),
+    _visited.contains(1) ? const SosScreen() : const SizedBox.shrink(),
+    _visited.contains(2)
+        ? const _PendingTool('Nearby transport')
+        : const SizedBox.shrink(),
+    _visited.contains(3)
+        ? const _PendingTool('AI provider')
+        : const SizedBox.shrink(),
+  ];
 
   void _selectTab(int index) {
     setState(() {
@@ -150,10 +224,7 @@ class _AppShellState extends State<AppShell> {
         children: [
           const ResqShellHeader(),
           Expanded(
-            child: IndexedStack(
-              index: _navIndex,
-              children: _pages,
-            ),
+            child: IndexedStack(index: _navIndex, children: _pages),
           ),
         ],
       ),
