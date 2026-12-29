@@ -1,0 +1,20 @@
+# Phase 1 outbox foundation — review candidate
+Base: existing draft PR #5 head 99c14ab38575dbec1d1d2a94068b9adf42e2ba3a. This follow-up does not merge or deploy.
+
+Default startup uses only an isolated in-memory fictional demo (Phase 0). Experimental mode requires build-time opt-in and separate confirmation; use only authorized test Firebase configuration. Nearby transport and model/provider integrations are disabled pending later phases. The default demo does not exercise the real outbox or claim measured delivery.
+
+The existing Android/iOS SQLite queue table stores a versioned envelope under the immutable report ID; desktop uses existing preferences and browser uses IndexedDB. No destructive schema migration. Owner UID is mandatory for new reports; unknown or malformed legacy contents remain quarantined, never assigned to another user. Previously owner-bound reports omit legacy exact coordinates and expire based on existing creation time. The visible state count scopes ordinary records to the active UID. Persist retry attempt and due time before network operation; max 8 attempts, exponential 30-second starting backoff, 24-hour expiry. Expired and exhausted items remain on device; they are not treated as delivered. Stable cloud document ID and attachment paths preserve retry identity. Cloud persistence marker strips detailed local payload only after completed provider operations; does not mean responder receipt or dispatch. A synchronous sign-out check precedes network and attachment writes, but actual concurrent provider behavior still requires emulator tests.
+
+The SOS screen defaults to GPS omitted; explicit refresh and approximate opt-in, stale/poor fixes omitted at review and again before local save. Separate user review/confirmation is required; cancel makes no local save. Real peer sharing is disabled pending validated transport. Draft form is in memory, not restart-persistent before confirmation. Attachment/base64 flow remains existing experimental implementation, requires actual storage validation; no billing/hosted changes were made.
+
+## Executed evidence
+- Dart 3.14.5: `dart tool/verify_outbox.dart` passed 13 deterministic checks (serialization/restart simulation, ownership, sign-out, retry persistence, expiry, cloud marker, legacy quarantine, approximate/stale/poor GPS).
+- `dart analyze lib/services/sos_outbox.dart tool/verify_outbox.dart`: no issues.
+- Changed Dart source parsed/formatted; package lint include warning because Flutter dependencies unavailable. This is not full Flutter analysis.
+- `node --check tools/rules-check/rules.test.mjs`, JSON parse, and `git diff --check` passed.
+- New widget tests and local emulator harness authored, not executed. No working Flutter/Android SDK or Firebase CLI here. No device, live provider, browser or Android artifact verification.
+
+## Remaining release blockers
+- Run Flutter pub get/analyze/test/web build; verify narrow entry and provider/deep-link isolation, actual SQLite restart/kill with synthetic fixtures on Android/iOS, backoff/expiry and owner switch, actual browser IndexedDB blocked/open retry and malformed row isolation. The browser open failure cache is fixed; corrupted outer wrapper isolation remains unresolved. Confirm no local loss on crash, safe owner transitions, attachment partial retry, and retention/delete policy. Draft persistence, per-record history UI, actual peer ACK and multi-hop proof are later work; no simulated behavior is evidence of physical delivery.
+- Run local demo emulator only: `npm --prefix tools/rules-check install` then `firebase emulators:exec --project demo-resq-local --config firebase.rules-test.json --only firestore,storage "npm --prefix tools/rules-check test"`. No real contacts, coordinates, accounts, deployment, billing or production credentials. Rules hardened in repository only, not deployed. Test storage permissions, partial upload and auth switching separately before any real use.
+- Existing dependency lock resolution/CI and physical Android/Play validation remain pending. Do not ship this review candidate.

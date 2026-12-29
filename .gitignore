@@ -13,7 +13,6 @@ ios/Flutter/Flutter.framework
 android/local.properties
 android/key.properties
 android/app/google-services.json
-pubspec.lock
 *.log
 *.mode1v3
 *.mode2v3
@@ -26,3 +25,7 @@ pubspec.lock
 *.DS_Store
 .env
 assets/.env
+# Local IDE/editor metadata (existing tracked files reviewed separately)
+.idea/
+*.iml
+*.env

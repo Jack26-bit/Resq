@@ -25,14 +25,25 @@ service cloud.firestore {
       allow read: if responder() || isOwner(resource.data.get('ownerUid', ''));
       allow create: if isOwner(request.resource.data.ownerUid)
         && request.resource.data.timestamp is timestamp
-        && request.resource.data.status == 'PENDING_RESPONSE';
+        && request.resource.data.status == 'PENDING_RESPONSE'
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 4096
+        && request.resource.data.criticality in ['Medical', 'Fire', 'Structural', 'Trapped']
+        && (request.resource.data.location == null ||
+          (request.resource.data.location is map
+            && request.resource.data.location.keys().hasOnly(['latitude','longitude'])
+            && request.resource.data.location.latitude is number
+            && request.resource.data.location.longitude is number
+            && request.resource.data.location.latitude >= -90 && request.resource.data.location.latitude <= 90
+            && request.resource.data.location.longitude >= -180 && request.resource.data.location.longitude <= 180));
       allow update: if (isOwner(resource.data.get('ownerUid', ''))
           && (request.resource.data == resource.data
             || (request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['media_attachments'])
               && request.resource.data.media_attachments is list)))
         || (responder() && request.resource.data.diff(resource.data)
-          .affectedKeys().hasOnly(['status']));
+          .affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['PENDING_RESPONSE', 'RESPONDING', 'RESOLVED']);
     }
 
     match /{collection}/{doc} {

@@ -1,5 +1,5 @@
 name: resqnet
-description: ResqNet - Production Grade Disaster Response App
+description: ResQ - offline disaster-reporting research prototype
 publish_to: 'none'
 version: 1.0.0+1
 
