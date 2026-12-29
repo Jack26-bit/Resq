@@ -1,15 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
-import 'package:nearby_connections/nearby_connections.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../core/platform/bluetooth_mesh_support.dart';
+import 'sos_outbox.dart';
 import 'platform_sos_queue.dart'
     if (dart.library.js_interop) 'platform_sos_queue_web.dart';
 
@@ -27,8 +28,9 @@ class OfflineMeshService {
     final directory = await getDatabasesPath();
     return openDatabase(
       join(directory, 'resq_offline.db'),
-      onCreate: (db, _) => db
-          .execute('CREATE TABLE sos_queue(id TEXT PRIMARY KEY, payload TEXT)'),
+      onCreate: (db, _) => db.execute(
+        'CREATE TABLE sos_queue(id TEXT PRIMARY KEY, payload TEXT)',
+      ),
       version: 1,
     );
   }
@@ -41,8 +43,9 @@ class OfflineMeshService {
     final connectivity = Connectivity();
     FirebaseStorage.instance.setMaxUploadRetryTime(const Duration(seconds: 30));
     auth.authStateChanges().listen((_) => unawaited(syncOfflineData()));
-    connectivity.onConnectivityChanged
-        .listen((_) => unawaited(syncOfflineData()));
+    connectivity.onConnectivityChanged.listen(
+      (_) => unawaited(syncOfflineData()),
+    );
     _retryTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) => unawaited(syncOfflineData()),
@@ -53,7 +56,7 @@ class OfflineMeshService {
       .contains(ConnectivityResult.none);
 
   Future<void> queueSosReport(String id, Map<String, dynamic> data) async {
-    final payload = jsonEncode(data);
+    final payload = SosOutbox.create(id, data, DateTime.now().toUtc()).encode();
     if (supportsBluetoothMesh) {
       await (await _db).insert('sos_queue', {'id': id, 'payload': payload});
       return;
@@ -61,43 +64,53 @@ class OfflineMeshService {
     await _platformQueue.save(id, payload);
   }
 
-  /// The count of reports still held on this device, including retrying media.
-  /// An empty queue is not evidence that a responder has received an SOS.
-  Future<int> pendingReportCount() async {
+  Future<Map<String, String>> _readAll() async {
     if (supportsBluetoothMesh) {
-      final rows = await (await _db).rawQuery('SELECT COUNT(*) FROM sos_queue');
-      return Sqflite.firstIntValue(rows) ?? 0;
+      return {
+        for (final row in await (await _db).query('sos_queue'))
+          row['id'] as String: row['payload'] as String,
+      };
     }
-    return (await _platformQueue.readAll()).length;
+    return _platformQueue.readAll();
   }
 
-  Future<void> broadcastSos(Map<String, dynamic> data) async {
-    if (!supportsBluetoothMesh) return;
-    final payload = Uint8List.fromList(utf8.encode(jsonEncode(data)));
-    try {
-      await Nearby().startAdvertising(
-        'ResQ-Node',
-        Strategy.P2P_CLUSTER,
-        onConnectionInitiated: (id, info) =>
-            Nearby().acceptConnection(id, onPayLoadRecieved: (_, __) {}),
-        onConnectionResult: (id, status) {
-          if (status == Status.CONNECTED) {
-            unawaited(_sendToPeer(id, payload));
-          }
-        },
-        onDisconnected: (_) {},
+  Future<void> _persist(SosOutbox item) async {
+    if (supportsBluetoothMesh) {
+      await (await _db).update(
+        'sos_queue',
+        {'payload': item.encode()},
+        where: 'id = ?',
+        whereArgs: [item.id],
       );
-    } catch (error) {
-      debugPrint('SOS mesh advertising failed: $error');
+    } else {
+      await _platformQueue.save(item.id, item.encode());
     }
   }
 
-  Future<void> _sendToPeer(String id, Uint8List payload) async {
-    try {
-      await Nearby().sendBytesPayload(id, payload);
-    } catch (error) {
-      debugPrint('SOS mesh send failed: $error');
+  Future<Map<String, int>> ownerReportStates({String? ownerUid}) async {
+    final uid = ownerUid ?? FirebaseAuth.instance.currentUser?.uid;
+    final now = DateTime.now().toUtc();
+    final counts = <String, int>{};
+    for (final entry in (await _readAll()).entries) {
+      final item = SosOutbox.decode(entry.key, entry.value, now);
+      final state = item.state == 'quarantined'
+          ? 'quarantined legacy (never sent)'
+          : uid != null && item.ownedBy(uid)
+          ? item.visibleState(now)
+          : null;
+      if (state != null) counts[state] = (counts[state] ?? 0) + 1;
     }
+    return counts;
+  }
+
+  Future<int> pendingReportCount({String? ownerUid}) async {
+    final states = await ownerReportStates(ownerUid: ownerUid);
+    return states['queued'] ?? 0;
+  }
+
+  @Deprecated("Nearby sharing disabled pending verified Phase 2 transport")
+  Future<void> broadcastSos(Map<String, dynamic> data) async {
+    throw UnsupportedError("Nearby sharing is not available");
   }
 
   Future<void> syncOfflineData() async {
@@ -117,43 +130,43 @@ class OfflineMeshService {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null || await isOffline()) return;
 
-      if (supportsBluetoothMesh) {
-        final db = await _db;
-        for (final row in await db.query('sos_queue')) {
-          final id = row['id'] as String;
-          if (await _tryPublish(id, row['payload'] as String, user.uid)) {
-            await db.delete('sos_queue', where: 'id = ?', whereArgs: [id]);
-          }
+      for (final entry in (await _readAll()).entries) {
+        final now = DateTime.now().toUtc();
+        final item = SosOutbox.decode(entry.key, entry.value, now);
+        if (!item.eligible(user.uid, now)) {
+          // Quarantine legacy or malformed rows in place; never reassign them.
+          if (item.state == 'quarantined') await _persist(item);
+          continue;
         }
-        return;
-      }
-
-      final reports = await _platformQueue.readAll();
-      for (final report in reports.entries) {
-        if (await _tryPublish(report.key, report.value, user.uid)) {
-          await _platformQueue.remove(report.key);
+        if (FirebaseAuth.instance.currentUser?.uid != user.uid) break;
+        // Persist retry scheduling before network work; a crash cannot create
+        // an immediate retry loop. Stable report ID makes cloud write idempotent.
+        final attempted = item.failed(now);
+        await _persist(attempted);
+        final published = await _tryPublish(
+          item.id,
+          jsonEncode(item.report),
+          user.uid,
+        );
+        if (published && FirebaseAuth.instance.currentUser?.uid == user.uid) {
+          await _persist(attempted.acknowledged(DateTime.now().toUtc()));
         }
       }
     } catch (error) {
-      debugPrint('SOS queue sync failed: $error');
+      debugPrint('SOS queue sync failed: ${error.runtimeType}');
     }
   }
 
   Future<bool> _tryPublish(String id, String payload, String uid) async {
     try {
       final data = jsonDecode(payload) as Map<String, dynamic>;
-      if (data['ownerUid'] != null && data['ownerUid'] != uid) return false;
+      if (data['ownerUid'] != uid ||
+          FirebaseAuth.instance.currentUser?.uid != uid)
+        return false;
       final files = data.remove('queuedMedia') as List<dynamic>? ?? [];
-      final legacyLocation = data['location'];
-      if (!data.containsKey('ownerUid') &&
-          legacyLocation is Map &&
-          legacyLocation['latitude'] == 34.0522 &&
-          legacyLocation['longitude'] == -118.2437) {
-        data['location'] = null;
-      }
-      data['ownerUid'] = uid;
-      data['timestamp'] =
-          Timestamp.fromDate(DateTime.parse(data['timestamp'] as String));
+      data['timestamp'] = Timestamp.fromDate(
+        DateTime.parse(data['timestamp'] as String),
+      );
       final firestore = FirebaseFirestore.instance;
       final report = firestore.collection('sos_reports').doc(id);
       try {
@@ -168,6 +181,7 @@ class OfflineMeshService {
 
       final attachments = <Map<String, String>>[];
       for (final (index, file) in files.indexed) {
+        if (FirebaseAuth.instance.currentUser?.uid != uid) return false;
         final ref = FirebaseStorage.instance.ref('sos_media/$uid/$id/$index');
         final contentType = file['contentType'] as String;
         await ref.putData(
@@ -180,13 +194,15 @@ class OfflineMeshService {
           'contentType': contentType,
         });
       }
+      if (FirebaseAuth.instance.currentUser?.uid != uid) return false;
       if (attachments.isNotEmpty) {
-        await report.update({'media_attachments': attachments}).timeout(
-            const Duration(seconds: 30));
+        await report
+            .update({'media_attachments': attachments})
+            .timeout(const Duration(seconds: 30));
       }
       return true;
     } catch (error) {
-      debugPrint('SOS sync failed for $id: $error');
+      debugPrint('SOS sync failed: ${error.runtimeType}');
       return false;
     }
   }

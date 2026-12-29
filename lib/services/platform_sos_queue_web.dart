@@ -15,10 +15,28 @@ class PlatformSosQueue {
       (request.result as IDBDatabase).createObjectStore(_store);
     }).toJS;
     request.onsuccess = ((Event _) {
-      result.complete(request.result as IDBDatabase);
+      final database = request.result as IDBDatabase;
+      if (result.isCompleted) {
+        database.close();
+        return;
+      }
+      database.onversionchange = ((Event _) {
+        database.close();
+        _opening = null;
+      }).toJS;
+      result.complete(database);
     }).toJS;
     request.onerror = ((Event _) {
-      result.completeError(StateError('Could not open the browser SOS queue.'));
+      if (!result.isCompleted)
+        result.completeError(
+          StateError('Could not open the browser SOS queue.'),
+        );
+    }).toJS;
+    request.onblocked = ((Event _) {
+      if (!result.isCompleted)
+        result.completeError(
+          StateError('Browser queue is blocked by another tab.'),
+        );
     }).toJS;
     return result.future;
   }
@@ -32,10 +50,12 @@ class PlatformSosQueue {
   Future<Map<String, String>> readAll() async {
     final result = await _transaction('readonly', (store) => store.getAll());
     final rows = (result as JSArray<JSString>).toDart;
-    return Map.fromEntries(rows.map((row) {
-      final values = jsonDecode(row.toDart) as List<dynamic>;
-      return MapEntry(values[0] as String, values[1] as String);
-    }));
+    return Map.fromEntries(
+      rows.map((row) {
+        final values = jsonDecode(row.toDart) as List<dynamic>;
+        return MapEntry(values[0] as String, values[1] as String);
+      }),
+    );
   }
 
   Future<void> remove(String id) async {
@@ -46,7 +66,14 @@ class PlatformSosQueue {
     String mode,
     IDBRequest Function(IDBObjectStore) run,
   ) async {
-    final database = await (_opening ??= _open());
+    final opening = _opening ??= _open();
+    late final IDBDatabase database;
+    try {
+      database = await opening;
+    } catch (_) {
+      if (identical(_opening, opening)) _opening = null;
+      rethrow;
+    }
     final transaction = database.transaction(_store.toJS, mode);
     final done = Completer<JSAny?>();
     final request = run(transaction.objectStore(_store));
@@ -55,7 +82,8 @@ class PlatformSosQueue {
     }).toJS;
     transaction.onabort = ((Event _) {
       done.completeError(
-          StateError('The browser could not save or read the SOS queue.'));
+        StateError('The browser could not save or read the SOS queue.'),
+      );
     }).toJS;
     return done.future;
   }
