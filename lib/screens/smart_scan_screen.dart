@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../theme/colors.dart';
 import '../services/ml_object_detector.dart';
 import '../services/ml_image_labeler.dart';
-import '../services/gemini_service.dart';
 import 'package:google_mlkit_image_labeling/google_mlkit_image_labeling.dart';
 
 /// Full-screen camera view with live ML Kit object detection overlay.
@@ -196,19 +195,6 @@ class _SmartScanScreenState extends State<SmartScanScreen>
           time: DateTime.now(),
         ));
       }
-
-      // Gemini Vision Analysis
-      setState(() => _statusText = 'RUNNING GEMINI AI ANALYSIS...');
-      final bytes = await file.readAsBytes();
-      final gemini = GeminiService();
-      final aiSummary = await gemini.analyzeImage(bytes, 'image/jpeg');
-
-      _scanLog.add(_ScanResult(
-        tag: 'Gemini AI Analysis',
-        mlLabel: aiSummary,
-        confidence: 1.0,
-        time: DateTime.now(),
-      ));
 
       setState(() => _statusText = 'ANALYSIS COMPLETE');
     } catch (e) {

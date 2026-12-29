@@ -69,14 +69,14 @@ class SosOutbox {
   }
 
   String encode() => jsonEncode({
-    'outboxVersion': 1,
-    'id': id,
-    'report': report,
-    'state': state,
-    'attempts': attempts,
-    'nextAttempt': nextAttempt.toUtc().toIso8601String(),
-    'expires': expires.toUtc().toIso8601String(),
-  });
+        'outboxVersion': 1,
+        'id': id,
+        'report': report,
+        'state': state,
+        'attempts': attempts,
+        'nextAttempt': nextAttempt.toUtc().toIso8601String(),
+        'expires': expires.toUtc().toIso8601String(),
+      });
 
   bool ownedBy(String uid) => uid.isNotEmpty && report['ownerUid'] == uid;
   bool eligible(String uid, DateTime now) =>
@@ -87,26 +87,39 @@ class SosOutbox {
       !now.isBefore(nextAttempt);
   String visibleState(DateTime now) =>
       state == 'queued' && !now.isBefore(expires)
-      ? 'expired'
-      : state == 'queued' && attempts >= maxAttempts
-      ? 'retry limit'
-      : state;
+          ? 'expired'
+          : state == 'queued' && attempts >= maxAttempts
+              ? 'retry limit'
+              : state;
+
+  String deviceStatus(DateTime now, {required bool uploading}) {
+    if (uploading) return 'Uploading to the configured service';
+    return switch (visibleState(now)) {
+      'cloud saved' => 'Stored by the service. Human receipt unconfirmed here.',
+      'expired' => 'Needs attention. Automatic retry window expired.',
+      'retry limit' => 'Needs attention. Send attempts exhausted.',
+      'queued' when attempts > 0 =>
+        'Last attempt unconfirmed. Waiting to retry.',
+      _ => 'Saved on this device. Waiting to send.',
+    };
+  }
+
   SosOutbox failed(DateTime now) => SosOutbox(
-    id,
-    report,
-    'queued',
-    attempts + 1,
-    now.add(Duration(seconds: 30 * (1 << attempts.clamp(0, 6).toInt()))),
-    expires,
-  );
+        id,
+        report,
+        'queued',
+        attempts + 1,
+        now.add(Duration(seconds: 30 * (1 << attempts.clamp(0, 6).toInt()))),
+        expires,
+      );
   SosOutbox acknowledged(DateTime now) => SosOutbox(
-    id,
-    {'ownerUid': report['ownerUid']},
-    'cloud saved',
-    attempts,
-    now,
-    expires,
-  );
+        id,
+        {'ownerUid': report['ownerUid']},
+        'cloud saved',
+        attempts,
+        now,
+        expires,
+      );
 }
 
 Map<String, double>? approximateFix(
@@ -125,8 +138,7 @@ Map<String, double>? approximateFix(
       accuracy <= 0 ||
       accuracy > 250 ||
       age.isNegative ||
-      age > const Duration(minutes: 2))
-    return null;
+      age > const Duration(minutes: 2)) return null;
   return {
     'latitude': (latitude * 100).round() / 100,
     'longitude': (longitude * 100).round() / 100,

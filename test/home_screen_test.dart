@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:resqnet/main.dart';
 import 'package:resqnet/screens/home_screen.dart';
 import 'package:resqnet/screens/sos_screen.dart';
-import 'package:resqnet/screens/mesh_chat_screen.dart';
+import 'package:resqnet/screens/nearby_chat_screen.dart';
 import 'package:resqnet/theme/colors.dart';
 
 void main() {
@@ -41,7 +41,7 @@ void main() {
     await tester.tap(sos);
     expect(openedSos, isTrue);
 
-    final map = find.text('Live map');
+    final map = find.text('My reports and map');
     await tester.scrollUntilVisible(map.hitTestable(), 120);
     await tester.pumpAndSettle();
     await tester.tap(map);
@@ -66,7 +66,7 @@ void main() {
     );
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.byType(SosScreen, skipOffstage: false), findsNothing);
-    expect(find.byType(MeshChatScreen, skipOffstage: false), findsNothing);
+    expect(find.byType(NearbyChatScreen, skipOffstage: false), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -82,7 +82,7 @@ void main() {
     await tester.tap(find.byTooltip('Open menu'));
     await tester.pumpAndSettle();
     expect(find.text('Check the live fix on the SOS screen'), findsOneWidget);
-    expect(find.text('Peer reception is not confirmed'), findsOneWidget);
+    expect(find.text('Nearby delivery unavailable'), findsOneWidget);
     expect(find.text('40.7128° N, 74.0060° W'), findsNothing);
     expect(find.byType(SwitchListTile), findsNothing);
     expect(tester.takeException(), isNull);

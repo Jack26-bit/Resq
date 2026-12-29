@@ -5,7 +5,10 @@ import '../theme/colors.dart';
 
 /// Reusable tactical drawer used across all shell screens.
 class AppDrawer extends StatefulWidget {
-  const AppDrawer({super.key});
+  const AppDrawer({super.key, this.localPreview = false, this.pilot = false});
+
+  final bool localPreview;
+  final bool pilot;
 
   @override
   State<AppDrawer> createState() => _AppDrawerState();
@@ -85,8 +88,12 @@ class _AppDrawerState extends State<AppDrawer> {
                 Icons.gps_fixed, 'GPS', 'Check the live fix on the SOS screen'),
             _dataItem(Icons.cloud_outlined, 'Cloud sync',
                 'Reports retry while the app is open'),
-            _dataItem(Icons.bluetooth, 'Nearby mesh',
-                'Peer reception is not confirmed'),
+            _dataItem(
+                Icons.bluetooth,
+                'Nearby chat',
+                widget.pilot
+                    ? 'Pair phones to exchange offline alerts'
+                    : 'Nearby delivery unavailable'),
             ListTile(
               leading: const Icon(Icons.contact_emergency_outlined),
               title: const Text('Emergency card & SOS queue'),
@@ -169,6 +176,48 @@ class _AppDrawerState extends State<AppDrawer> {
                 _showAddFamilyMemberDialog(context);
               },
             ),
+            if (widget.localPreview || widget.pilot) ...[
+              ListTile(
+                leading: const Icon(Icons.privacy_tip_outlined),
+                title: const Text('Privacy and account data'),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.pushNamed('/privacy');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.inbox_outlined),
+                title: Text(
+                    widget.pilot ? 'Responder inbox' : 'Test responder inbox'),
+                subtitle: const Text('Authorized accounts only'),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.pushNamed('/responder');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.school_outlined),
+                title: const Text('SOS training simulation'),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.pushNamed('/training');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: Text(
+                    widget.pilot ? 'Sign out' : 'Sign out of local preview'),
+                onTap: () async {
+                  final navigator = Navigator.of(context);
+                  await FirebaseAuth.instance.signOut();
+                  if (navigator.mounted)
+                    navigator.popUntil((route) => route.isFirst);
+                },
+              ),
+            ],
             // Footer version
             const Padding(
               padding: EdgeInsets.all(20),
