@@ -3,9 +3,10 @@ import '../theme/colors.dart';
 import '../widgets/ui_kit.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.onOpenSos});
+  const HomeScreen({super.key, required this.onOpenSos, this.onOpenMesh});
 
   final VoidCallback onOpenSos;
+  final VoidCallback? onOpenMesh;
 
   static const _tools = <({
     String label,
@@ -20,6 +21,20 @@ class HomeScreen extends StatelessWidget {
       icon: Icons.map_outlined,
       color: C.info,
       route: '/map',
+    ),
+    (
+      label: 'Emergency card & SOS queue',
+      description: 'Save a trusted contact and check reports on this device',
+      icon: Icons.contact_emergency_outlined,
+      color: C.primary,
+      route: '/readiness',
+    ),
+    (
+      label: 'Offline mesh chat',
+      description: 'Open nearby peer communication',
+      icon: Icons.bluetooth_connected,
+      color: C.info,
+      route: '/mesh',
     ),
     (
       label: 'Local incidents',
@@ -106,8 +121,9 @@ class HomeScreen extends StatelessWidget {
                               description: tool.description,
                               icon: tool.icon,
                               color: tool.color,
-                              onTap: () =>
-                                  Navigator.of(context).pushNamed(tool.route),
+                              onTap: tool.route == '/mesh' && onOpenMesh != null
+                                  ? onOpenMesh!
+                                  : () => Navigator.of(context).pushNamed(tool.route),
                             ),
                           ),
                       ],
@@ -163,7 +179,7 @@ class _EmergencyPanel extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Review your details before sending.',
+              'Review your details before sending. If you can, contact official emergency services directly.',
               style: textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),

@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
 import 'package:geolocator/geolocator.dart';
 import '../theme/colors.dart';
+import '../core/platform/bluetooth_mesh_support.dart';
 import '../widgets/app_drawer.dart';
 import 'package:image_picker/image_picker.dart';
 import 'smart_scan_screen.dart';
@@ -34,6 +35,7 @@ class _SosScreenState extends State<SosScreen> {
   ScanResults? _scanResults;
   bool _hasScanData = false;
   bool _isSending = false;
+  bool _allowMesh = false;
   Position? _currentPosition;
   bool _locating = true;
   @override
@@ -150,6 +152,15 @@ class _SosScreenState extends State<SosScreen> {
                     ),
                   ),
                   const SizedBox(height: 32),
+                  const Text(
+                    'ResQ is not an emergency dispatch service. Contact local emergency services directly when possible.',
+                    style: TextStyle(color: C.onSurfaceVar),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(context).pushNamed('/readiness'),
+                    icon: const Icon(Icons.fact_check_outlined),
+                    label: const Text('Emergency card & SOS queue'),
+                  ),
                   _locationCard(),
                   const SizedBox(height: 20),
 
@@ -195,6 +206,14 @@ class _SosScreenState extends State<SosScreen> {
                   ],
                   const SizedBox(height: 20),
                   _criticalitySection(),
+                  if (supportsBluetoothMesh)
+                    CheckboxListTile(
+                      value: _allowMesh,
+                      onChanged: _isSending ? null : (value) => setState(() => _allowMesh = value ?? false),
+                      title: const Text('Also share with nearby peers'),
+                      subtitle: const Text('This may expose report details and your location to nearby devices. Peer identity and receipt are not verified.'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   const SizedBox(height: 28),
                   GestureDetector(
                     onTap: _isSending ? null : _submitSOS,
@@ -711,11 +730,20 @@ class _SosScreenState extends State<SosScreen> {
         'queuedMedia': files,
       });
       unawaited(service.syncOfflineData());
-      unawaited(service.broadcastSos(data));
+      if (_allowMesh) {
+        // Never broadcast account identifiers or ML scan data to unknown peers.
+        unawaited(service.broadcastSos({
+          'timestamp': data['timestamp'],
+          'description': data['description'],
+          'criticality': data['criticality'],
+          'location': data['location'],
+        }));
+      }
 
       if (!mounted) return;
       setState(() {
         _desc.clear();
+        _allowMesh = false;
         _mediaFiles.clear();
         _hasScanData = false;
         _scanResults = null;
@@ -737,7 +765,7 @@ class _SosScreenState extends State<SosScreen> {
 
   void _showQueued(BuildContext context, {required bool hasLocation}) {
     final detail = 'Your SOS was saved on this device. ResQ will retry '
-        'sending it while the app is open. Delivery has not been confirmed.'
+        'sending it while the app is open. Delivery has not been confirmed. You can check the device queue from the emergency card.'
         '${hasLocation ? '' : '\n\nGPS location was unavailable.'}';
 
     showDialog(
