@@ -9,6 +9,7 @@ import 'theme/colors.dart';
 import 'screens/signup_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/readiness_screen.dart';
 import 'screens/sos_screen.dart';
 import 'screens/live_map_screen.dart';
 import 'screens/community_screen.dart';
@@ -81,6 +82,7 @@ class ResqApp extends StatelessWidget {
         '/': (_) => const SignupScreen(),
         '/login': (_) => const LoginScreen(),
         '/home': (_) => const AppShell(initialIndex: 0),
+        '/readiness': (_) => const ReadinessScreen(),
         '/map': (_) => const LiveMapScreen(),
         '/sos': (_) => const AppShell(initialIndex: 1),
         '/ai_help': (_) => const AppShell(initialIndex: 3),
@@ -109,19 +111,34 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   late int _navIndex;
+  final Set<int> _visited = {};
 
-  // Screens in the shell — order must match nav items
+  // Lazily mount tools: startup must not request SOS location or start
+  // Bluetooth discovery before the user opens those screens.
   List<Widget> get _pages => [
-        HomeScreen(onOpenSos: () => setState(() => _navIndex = 1)),
-        const SosScreen(),
-        const MeshChatScreen(),
-        const AiHelpScreen(),
+        _visited.contains(0)
+            ? HomeScreen(
+                onOpenSos: () => _selectTab(1),
+                onOpenMesh: () => _selectTab(2),
+              )
+            : const SizedBox.shrink(),
+        _visited.contains(1) ? const SosScreen() : const SizedBox.shrink(),
+        _visited.contains(2) ? const MeshChatScreen() : const SizedBox.shrink(),
+        _visited.contains(3) ? const AiHelpScreen() : const SizedBox.shrink(),
       ];
+
+  void _selectTab(int index) {
+    setState(() {
+      _navIndex = index;
+      _visited.add(index);
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _navIndex = widget.initialIndex;
+    _visited.add(_navIndex);
   }
 
   @override
@@ -142,7 +159,7 @@ class _AppShellState extends State<AppShell> {
       ),
       bottomNavigationBar: ResQBottomNav(
         activeIndex: _navIndex,
-        onTap: (i) => setState(() => _navIndex = i),
+        onTap: _selectTab,
       ),
     );
   }
