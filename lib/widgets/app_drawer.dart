@@ -5,7 +5,9 @@ import '../theme/colors.dart';
 
 /// Reusable tactical drawer used across all shell screens.
 class AppDrawer extends StatefulWidget {
-  const AppDrawer({super.key});
+  const AppDrawer({super.key, this.localPreview = false});
+
+  final bool localPreview;
 
   @override
   State<AppDrawer> createState() => _AppDrawerState();
@@ -169,6 +171,26 @@ class _AppDrawerState extends State<AppDrawer> {
                 _showAddFamilyMemberDialog(context);
               },
             ),
+            if (widget.localPreview) ...[
+              ListTile(
+                leading: const Icon(Icons.school_outlined),
+                title: const Text('SOS training simulation'),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.pushNamed('/training');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('Sign out of local preview'),
+                onTap: () async {
+                  final navigator = Navigator.of(context);
+                  await FirebaseAuth.instance.signOut();
+                  if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
+                },
+              ),
+            ],
             // Footer version
             const Padding(
               padding: EdgeInsets.all(20),

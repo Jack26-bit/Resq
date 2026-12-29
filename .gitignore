@@ -29,3 +29,6 @@ assets/.env
 .idea/
 *.iml
 *.env
+
+# Local Firebase rule test dependencies
+/tools/rules-check/node_modules/

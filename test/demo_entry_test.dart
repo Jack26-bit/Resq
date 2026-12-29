@@ -16,6 +16,8 @@ void main() {
     Future<void> tap(String label) async {
       final button = find.widgetWithText(FilledButton, label);
       await tester.scrollUntilVisible(button, 100);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
       await tester.tap(button);
       await tester.pumpAndSettle();
     }
@@ -24,6 +26,8 @@ void main() {
     expect(find.text('Fictional report reviewed'), findsWidgets);
     final cancel = find.widgetWithText(TextButton, 'Cancel review');
     await tester.scrollUntilVisible(cancel, 100);
+    await tester.ensureVisible(cancel);
+    await tester.pumpAndSettle();
     await tester.tap(cancel);
     await tester.pumpAndSettle();
     expect(find.text('No training report yet'), findsOneWidget);

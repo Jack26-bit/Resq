@@ -7,7 +7,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 /// Experimental owner-only report list. Map tiles require a separate explicit
 /// action; there is no GPS request, invented location, or responder claim.
 class LiveMapScreen extends StatelessWidget {
-  const LiveMapScreen({super.key});
+  const LiveMapScreen({super.key, this.localPreview = false});
+  final bool localPreview;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -21,15 +22,22 @@ class LiveMapScreen extends StatelessWidget {
         }
         if (user == null)
           return const Center(child: Text('Device session required.'));
-        return _OwnerReports(key: ValueKey(user.uid), uid: user.uid);
+        return _OwnerReports(
+          key: ValueKey(user.uid),
+          uid: user.uid,
+          localPreview: localPreview,
+        );
       },
     ),
   );
 }
 
 class _OwnerReports extends StatefulWidget {
-  const _OwnerReports({super.key, required this.uid});
+  const _OwnerReports({
+    super.key, required this.uid, required this.localPreview,
+  });
   final String uid;
+  final bool localPreview;
   @override
   State<_OwnerReports> createState() => _OwnerReportsState();
 }
@@ -127,11 +135,11 @@ class _OwnerReportsState extends State<_OwnerReports> {
                 ),
               ),
             ),
-          if (locations.isNotEmpty && kIsWeb)
+          if (locations.isNotEmpty && (kIsWeb || widget.localPreview))
             const Text(
-              'Map tiles are disabled on web pending authorized provider configuration.',
+              'Map tiles are disabled in the local preview and on web pending authorized provider configuration.',
             ),
-          if (locations.isNotEmpty && !kIsWeb) ...[
+          if (locations.isNotEmpty && !kIsWeb && !widget.localPreview) ...[
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: () => setState(() => _showTiles = !_showTiles),

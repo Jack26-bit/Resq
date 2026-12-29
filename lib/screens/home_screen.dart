@@ -4,10 +4,27 @@ import '../theme/colors.dart';
 import '../widgets/ui_kit.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.onOpenSos, this.onOpenMesh});
+  const HomeScreen({
+    super.key,
+    required this.onOpenSos,
+    this.onOpenMesh,
+    this.localPreview = false,
+  });
 
   final VoidCallback onOpenSos;
   final VoidCallback? onOpenMesh;
+  final bool localPreview;
+
+  static const _previewDescriptions = {
+    '/map': 'Watch your saved reports in the local emulator',
+    '/mesh': 'Step through a simulated relay',
+    '/local': 'View a fictional incident',
+    '/disaster': 'View a sample broadcast and route',
+    '/war': 'View a fictional alert',
+    '/community': 'Try a sample volunteer workflow',
+    '/scan': 'View a sample recognition result',
+    '/translate': 'View a sample translation',
+  };
 
   static const _tools =
       <
@@ -124,14 +141,17 @@ class HomeScreen extends StatelessWidget {
                             width: width,
                             child: _ToolTile(
                               label: tool.label,
-                              description: tool.description,
+                              description: localPreview
+                                  ? _previewDescriptions[tool.route] ??
+                                        tool.description
+                                  : tool.description,
                               icon: tool.icon,
                               color: tool.color,
                               onTap: tool.route == '/mesh' && onOpenMesh != null
                                   ? onOpenMesh!
-                                  : () =>
-                                        Navigator.of(context)
-                                            .pushNamed(tool.route),
+                                  : () => Navigator.of(
+                                      context,
+                                    ).pushNamed(tool.route),
                             ),
                           ),
                       ],
