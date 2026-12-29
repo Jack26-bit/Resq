@@ -13,6 +13,7 @@ const firestorePort = 28080;
 const storagePort = 29199;
 const authPort = 29099;
 let env;
+const pilotMember = (uid, claims = {}) => env.authenticatedContext(uid, { pilot: true, ...claims });
 before(async () => {
  env = await initializeTestEnvironment({projectId:'demo-resq-local',firestore:{host:'127.0.0.1',port:firestorePort,rules:readFileSync(new URL('../../firestore.rules',import.meta.url),'utf8')},storage:{host:'127.0.0.1',port:storagePort,rules:readFileSync(new URL('../../storage.rules',import.meta.url),'utf8')}});
 });
@@ -59,11 +60,11 @@ test('local email account can sign up, sign out and sign back in', async () => {
 });
 after(async()=>{if(env)await env.cleanup()});
 test('owner, cross-account, signed out and responder transitions',async()=>{
- const owner=env.authenticatedContext('fixture-a').firestore();
- const other=env.authenticatedContext('fixture-b').firestore();
- const responder=env.authenticatedContext('fixture-r',{responder:true}).firestore();
+ const owner=pilotMember('fixture-a').firestore();
+ const other=pilotMember('fixture-b').firestore();
+ const responder=pilotMember('fixture-r',{responder:true}).firestore();
  const anon=env.unauthenticatedContext().firestore();
- const path='sos_reports/fixture-001';
+ const path='sos_reports/transition-' + randomUUID();
  const data={ownerUid:'fixture-a',description:'Synthetic test',criticality:'Medical',timestamp:Timestamp.now(),location:null,status:'PENDING_RESPONSE',ml_scan_data:null};
  await assertFails(setDoc(doc(other,path),data));
  await assertSucceeds(setDoc(doc(owner,path),data));

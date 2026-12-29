@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/offline_mesh_service.dart';
+import '../services/sos_outbox.dart';
 
 /// A deliberately local emergency contact card, with no automatic messaging.
 class ReadinessScreen extends StatefulWidget {
@@ -27,6 +29,8 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
   bool _queueBusy = true;
   int? _pending;
   Map<String, int>? _states;
+  List<SosOutbox> _reports = [];
+  String? _queueOwner;
   String? _savedPhone;
   String? _cardError;
   String? _queueError;
@@ -34,15 +38,27 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.pendingCount == null) {
+      OfflineMeshService().activeReport.addListener(_onUploadChanged);
+    }
     _load();
     _refresh();
   }
 
   @override
   void dispose() {
+    if (widget.pendingCount == null) {
+      OfflineMeshService().activeReport.removeListener(_onUploadChanged);
+    }
     _name.dispose();
     _phone.dispose();
     super.dispose();
+  }
+
+  void _onUploadChanged() {
+    if (OfflineMeshService().activeReport.value == null && !_queueBusy) {
+      _refresh();
+    }
   }
 
   Future<void> _load() async {
@@ -113,6 +129,9 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
       _queueError = null;
     });
     try {
+      final uid = widget.pendingCount == null
+          ? FirebaseAuth.instance.currentUser?.uid
+          : null;
       if (retry) {
         await (widget.retrySync ?? OfflineMeshService().syncOfflineData)();
       }
@@ -122,16 +141,22 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
       final count = states == null
           ? await widget.pendingCount!()
           : (states['queued'] ?? 0);
+      final reports = uid == null
+          ? <SosOutbox>[]
+          : await OfflineMeshService().ownerReports(uid);
       if (mounted)
         setState(() {
           _pending = count;
           _states = states;
+          _reports = reports;
+          _queueOwner = uid;
         });
     } catch (_) {
       if (mounted) {
         setState(() {
           _pending = null;
           _states = null;
+          _reports = [];
           _queueError = 'Queue status unavailable. Try again.';
         });
       }
@@ -195,8 +220,8 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty
-                          ? 'Enter a name'
-                          : null,
+                              ? 'Enter a name'
+                              : null,
                     ),
                     const SizedBox(height: 8),
                     TextFormField(
@@ -210,9 +235,9 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
                       ),
                       validator: (value) {
                         final normalized = (value ?? '').trim().replaceAll(
-                          RegExp(r'[ ()-]'),
-                          '',
-                        );
+                              RegExp(r'[ ()-]'),
+                              '',
+                            );
                         return RegExp(r'^\+?[0-9]{3,15}$').hasMatch(normalized)
                             ? null
                             : 'Enter a valid phone number';
@@ -253,9 +278,9 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
                 _queueBusy
                     ? 'Checking device queue…'
                     : _queueError ??
-                          (_pending == 0
-                              ? 'No reports in the local queue.'
-                              : '$_pending report(s) awaiting sync or attachment upload.'),
+                        (_pending == 0
+                            ? 'No reports in the local queue.'
+                            : '$_pending report(s) awaiting sync or attachment upload.'),
               ),
             ),
             if (_states != null)
@@ -277,6 +302,31 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
               onPressed: _queueBusy ? null : () => _refresh(retry: true),
               child: const Text('Retry sync and check queue'),
             ),
+            if (widget.pendingCount == null)
+              StreamBuilder<User?>(
+                stream: FirebaseAuth.instance.authStateChanges(),
+                builder: (context, auth) {
+                  if (_queueOwner == null || auth.data?.uid != _queueOwner) {
+                    return const SizedBox.shrink();
+                  }
+                  return ValueListenableBuilder<String?>(
+                    valueListenable: OfflineMeshService().activeReport,
+                    builder: (context, active, _) {
+                      return Column(children: [
+                        for (final report in _reports)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(report.deviceStatus(
+                              DateTime.now().toUtc(),
+                              uploading: active == report.id,
+                            )),
+                            subtitle: Text('Report ID: ${report.id}'),
+                          ),
+                      ]);
+                    },
+                  );
+                },
+              ),
           ],
         ),
       ),

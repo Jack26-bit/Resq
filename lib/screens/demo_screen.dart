@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/appearance.dart';
 
 /// Entirely local portfolio demo. No Firebase, radios, GPS, maps, contacts,
 /// provider API, permissions, personal input or emergency delivery.
@@ -26,7 +27,10 @@ class _DemoScreenState extends State<DemoScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('ResQ · Portfolio demo')),
+      appBar: AppBar(
+        title: const Text('ResQ · Portfolio demo'),
+        actions: const [AppearanceButton()],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -94,6 +98,12 @@ class _DemoScreenState extends State<DemoScreen> {
                             onPressed: () => setState(() => _step = 4),
                             child: const Text('Simulate cloud retry'),
                           ),
+                        if (_step == 4)
+                          Semantics(
+                            liveRegion: true,
+                            child: const Text(
+                                'Practice complete. Real service storage alone cannot confirm human receipt.'),
+                          ),
                         if (_step > 0)
                           TextButton(
                             onPressed: () => setState(() => _step = 0),
@@ -114,15 +124,19 @@ class _DemoScreenState extends State<DemoScreen> {
                   ),
                 if (_step == 0) const Text('No events yet.'),
                 const SizedBox(height: 20),
+                if (Navigator.of(context).canPop())
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Leave practice'),
+                  ),
                 const Text(
                   'The demo uses no live map, AI, account, Bluetooth, location or payment provider. Real distribution and delivery are not verified.',
                 ),
                 if (widget.onOpenExperimental != null) ...[
                   const SizedBox(height: 24),
                   OutlinedButton(
-                    onPressed: widget.opening
-                        ? null
-                        : widget.onOpenExperimental,
+                    onPressed:
+                        widget.opening ? null : widget.onOpenExperimental,
                     child: Text(
                       widget.opening
                           ? 'Opening experimental mode…'

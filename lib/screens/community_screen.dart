@@ -1,491 +1,595 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../theme/colors.dart';
-import '../widgets/shared.dart';
-import '../widgets/app_drawer.dart';
+const _starterNeighborhood = 'Banjara Layout';
+const _postKinds = {
+  'update': 'Neighborhood update',
+  'highlight': 'What’s good here',
+  'request': 'Help request',
+  'safety': 'Safety update',
+};
 
-class CommunityScreen extends StatefulWidget {
-  const CommunityScreen({super.key});
+class CommunityScreen extends StatelessWidget {
+  const CommunityScreen({super.key, this.safetyOnly = false});
+
+  final bool safetyOnly;
 
   @override
-  State<CommunityScreen> createState() => _CommunityScreenState();
-}
-
-class _CommunityScreenState extends State<CommunityScreen> {
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
-
-  Future<List<dynamic>> fetchCrisisNews() async {
-    try {
-      const apiKey = String.fromEnvironment('NEWS_API_KEY');
-      if (apiKey.isEmpty) return [];
-      final response = await http.get(
-        Uri.parse(
-          'https://newsapi.org/v2/everything?q=emergency+India&apiKey=$apiKey',
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Text(safetyOnly ? 'Neighborhood safety' : 'Community'),
+          actions: [
+            IconButton(
+              tooltip: 'Community guidelines',
+              icon: const Icon(Icons.info_outline),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Community guidelines'),
+                  content: const Text(
+                    'Share useful updates, acknowledge good work, and treat neighbors respectfully. Use fictional details in this demo and leave out exact addresses and contact information. Label safety updates with what you know. Verify urgent information with official sources and contact emergency services if someone is in immediate danger.',
+                  ),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Done'))
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        body: StreamBuilder<User?>(
+          stream: FirebaseAuth.instance.authStateChanges(),
+          builder: (context, snapshot) {
+            final user = snapshot.data;
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return user == null
+                ? const Center(
+                    child: Text('Sign in to view community requests.'))
+                : _Neighborhood(
+                    key: ValueKey(user.uid),
+                    uid: user.uid,
+                    safetyOnly: safetyOnly);
+          },
         ),
       );
-      if (response.statusCode == 200) {
-        return json.decode(response.body)['articles'] ?? [];
-      }
-    } catch (e) {
-      debugPrint('Error fetching news: $e');
+}
+
+class _Neighborhood extends StatefulWidget {
+  const _Neighborhood({super.key, required this.uid, required this.safetyOnly});
+
+  final String uid;
+  final bool safetyOnly;
+
+  @override
+  State<_Neighborhood> createState() => _NeighborhoodState();
+}
+
+class _NeighborhoodState extends State<_Neighborhood> {
+  late final _profile =
+      FirebaseFirestore.instance.collection('users').doc(widget.uid);
+  late final _settings = _profile.snapshots();
+  bool _switching = false;
+
+  Future<void> _changeNeighborhood(String current) async {
+    var name = current;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Choose a neighborhood'),
+        scrollable: true,
+        content: TextFormField(
+          initialValue: current,
+          maxLength: 60,
+          onChanged: (value) => name = value,
+          decoration: const InputDecoration(labelText: 'Neighborhood name'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () {
+                final trimmed = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+                if (trimmed.isNotEmpty && trimmed.length <= 60) {
+                  Navigator.pop(context, trimmed);
+                }
+              },
+              child: const Text('Open feed')),
+        ],
+      ),
+    );
+    if (!mounted ||
+        choice == null ||
+        choice == current ||
+        FirebaseAuth.instance.currentUser?.uid != widget.uid) {
+      return;
     }
-    return [];
+    setState(() => _switching = true);
+    try {
+      await _profile.set({'neighborhood': choice}, SetOptions(merge: true));
+    } on FirebaseException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not save your neighborhood. Try again.')));
+      }
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: _settings,
+        builder: (context, snapshot) {
+          if (!snapshot.hasData && !snapshot.hasError) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final saved = snapshot.data?.data()?['neighborhood'];
+          final name =
+              saved is String && saved.trim().isNotEmpty && saved.length <= 60
+                  ? saved.trim()
+                  : _starterNeighborhood;
+          final area = Uri.encodeComponent(
+              name.toLowerCase().replaceAll(RegExp(r'\s+'), '-'));
+          final neighborhood =
+              FirebaseFirestore.instance.collection('neighborhoods').doc(area);
+          return _RequestFeed(
+            key: ValueKey(area),
+            uid: widget.uid,
+            safetyOnly: widget.safetyOnly,
+            name: name,
+            requests: area == 'banjara-layout'
+                ? FirebaseFirestore.instance.collection('community_requests')
+                : neighborhood.collection('community_requests'),
+            membership: neighborhood.collection('volunteers').doc(widget.uid),
+            onChangeNeighborhood:
+                _switching ? null : () => _changeNeighborhood(name),
+          );
+        },
+      );
+}
+
+typedef _RequestDraft = ({String title, String details, String kind});
+
+class _RequestFeed extends StatefulWidget {
+  const _RequestFeed(
+      {super.key,
+      required this.uid,
+      required this.name,
+      required this.requests,
+      required this.membership,
+      required this.safetyOnly,
+      this.onChangeNeighborhood});
+
+  final String uid;
+  final String name;
+  final bool safetyOnly;
+  final CollectionReference<Map<String, dynamic>> requests;
+  final DocumentReference<Map<String, dynamic>> membership;
+  final VoidCallback? onChangeNeighborhood;
+
+  @override
+  State<_RequestFeed> createState() => _RequestFeedState();
+}
+
+class _RequestFeedState extends State<_RequestFeed> {
+  late final _feed = (widget.safetyOnly
+          ? widget.requests.where('kind', isEqualTo: 'safety')
+          : widget.requests)
+      .orderBy('createdAt', descending: true)
+      .limit(40)
+      .snapshots(includeMetadataChanges: true);
+  _RequestDraft? _draft;
+  bool _posting = false;
+  late final _membership =
+      widget.membership.snapshots(includeMetadataChanges: true);
+  bool _savingMembership = false;
+
+  Future<void> _setVolunteer(bool join) async {
+    if (_savingMembership ||
+        FirebaseAuth.instance.currentUser?.uid != widget.uid) {
+      return;
+    }
+    setState(() => _savingMembership = true);
+    try {
+      if (join) {
+        await widget.membership.set({'joinedAt': FieldValue.serverTimestamp()});
+      } else {
+        await widget.membership.delete();
+      }
+    } on FirebaseException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not update volunteer membership.')));
+      }
+    } finally {
+      if (mounted) setState(() => _savingMembership = false);
+    }
+  }
+
+  Future<void> _newRequest() async {
+    final draft = await showDialog<_RequestDraft>(
+      context: context,
+      builder: (_) =>
+          _RequestEditor(draft: _draft, safetyOnly: widget.safetyOnly),
+    );
+    if (!mounted ||
+        draft == null ||
+        FirebaseAuth.instance.currentUser?.uid != widget.uid) {
+      return;
+    }
+    setState(() {
+      _posting = true;
+      _draft = draft;
+    });
+    try {
+      await widget.requests.add({
+        'ownerUid': widget.uid,
+        'title': draft.title,
+        'details': draft.details,
+        'createdAt': FieldValue.serverTimestamp(),
+        'status': 'open',
+        'kind': draft.kind,
+      });
+      _draft = null;
+    } on FirebaseException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not post. Open New post to retry your draft.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _posting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _feed,
+        builder: (context, snapshot) {
+          final result = snapshot.data;
+          final docs = result?.docs ?? [];
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                itemCount: 1 + docs.length,
+                itemBuilder: (context, index) {
+                  if (index > 0) {
+                    final request = docs[index - 1];
+                    return _RequestCard(
+                      key: ValueKey(request.id),
+                      request: request,
+                      uid: widget.uid,
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(widget.name,
+                          style: Theme.of(context).textTheme.displayMedium),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                              onPressed: widget.onChangeNeighborhood,
+                              child: const Text('Change neighborhood')),
+                          TextButton.icon(
+                            icon: const Icon(Icons.map_outlined),
+                            onPressed: () =>
+                                Navigator.of(context).pushNamed('/nearby'),
+                            label: const Text('Nearby places'),
+                          ),
+                          if (!widget.safetyOnly)
+                            TextButton.icon(
+                              icon: const Icon(Icons.warning_amber_rounded),
+                              onPressed: () =>
+                                  Navigator.of(context).pushNamed('/disaster'),
+                              label: const Text('Safety updates'),
+                            ),
+                        ],
+                      ),
+                      if (widget.safetyOnly)
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              Navigator.of(context).pushNamed('/sos'),
+                          icon: const Icon(Icons.sos),
+                          label: const Text('Open SOS report'),
+                        )
+                      else
+                        Card(
+                          child: StreamBuilder<
+                              DocumentSnapshot<Map<String, dynamic>>>(
+                            stream: _membership,
+                            builder: (context, snapshot) {
+                              final membership = snapshot.data;
+                              final joined = membership?.exists ?? false;
+                              return ListTile(
+                                leading: const Icon(
+                                    Icons.volunteer_activism_outlined),
+                                title: Text(snapshot.hasError
+                                    ? 'Membership unavailable'
+                                    : joined
+                                        ? 'Neighborhood volunteer'
+                                        : 'Volunteer in this neighborhood'),
+                                subtitle: Text(joined
+                                    ? 'Your membership is active in this feed.'
+                                    : 'Join to mark this as a community you can help.'),
+                                trailing: TextButton(
+                                  onPressed: membership == null ||
+                                          _savingMembership ||
+                                          membership.metadata.hasPendingWrites
+                                      ? null
+                                      : () => _setVolunteer(!joined),
+                                  child: Text(joined ? 'Leave' : 'Join'),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: _posting ? null : _newRequest,
+                        icon: const Icon(Icons.add),
+                        label: Text(_posting
+                            ? 'Posting…'
+                            : widget.safetyOnly
+                                ? 'Share a safety update'
+                                : 'New post'),
+                      ),
+                      const SizedBox(height: 16),
+                      if (snapshot.hasError)
+                        const Text(
+                            'The feed is unavailable. Reopen Community to retry.')
+                      else if (result == null)
+                        const LinearProgressIndicator(
+                            semanticsLabel: 'Loading neighborhood posts')
+                      else ...[
+                        if (result.metadata.isFromCache)
+                          const Text('Showing cached posts.'),
+                        if (docs.isEmpty)
+                          Text(widget.safetyOnly
+                              ? 'No neighborhood safety posts in this feed.'
+                              : 'No posts yet. Share a fictional update or ask for help with a training activity.'),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          );
+        },
+      );
+}
+
+class _RequestEditor extends StatefulWidget {
+  const _RequestEditor({this.draft, required this.safetyOnly});
+
+  final _RequestDraft? draft;
+  final bool safetyOnly;
+
+  @override
+  State<_RequestEditor> createState() => _RequestEditorState();
+}
+
+class _RequestEditorState extends State<_RequestEditor> {
+  final _form = GlobalKey<FormState>();
+  late final _title = TextEditingController(text: widget.draft?.title);
+  late final _details = TextEditingController(text: widget.draft?.details);
+  late String _kind =
+      widget.safetyOnly ? 'safety' : widget.draft?.kind ?? 'update';
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _details.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('New neighborhood post'),
+        scrollable: true,
+        content: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!widget.safetyOnly)
+                DropdownButtonFormField<String>(
+                  initialValue: _kind,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Post type'),
+                  items: [
+                    for (final entry in _postKinds.entries)
+                      DropdownMenuItem(
+                          value: entry.key, child: Text(entry.value)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) _kind = value;
+                  },
+                ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _title,
+                maxLength: 80,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Title'),
+                validator: (text) => (text?.trim().length ?? 0) < 3
+                    ? 'Enter a title with at least 3 characters.'
+                    : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _details,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 500,
+                decoration: const InputDecoration(
+                    labelText: 'What would you like to share?'),
+                validator: (text) => (text?.trim().length ?? 0) < 10
+                    ? 'Enter at least 10 characters.'
+                    : null,
+              ),
+              const Text(
+                  'Use fictional details and leave out private information.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              if (_form.currentState!.validate()) {
+                Navigator.pop(context, (
+                  title: _title.text.trim(),
+                  details: _details.text.trim(),
+                  kind: _kind
+                ));
+              }
+            },
+            child: const Text('Post'),
+          ),
+        ],
+      );
+}
+
+class _RequestCard extends StatefulWidget {
+  const _RequestCard({super.key, required this.request, required this.uid});
+
+  final QueryDocumentSnapshot<Map<String, dynamic>> request;
+  final String uid;
+
+  @override
+  State<_RequestCard> createState() => _RequestCardState();
+}
+
+class _RequestCardState extends State<_RequestCard> {
+  late final _offers = widget.request.reference.collection('offers');
+  late final _myOffer = _offers.doc(widget.uid);
+  late final _offerState = _myOffer.snapshots(includeMetadataChanges: true);
+  late final _ownerOffers = _offers.snapshots(includeMetadataChanges: true);
+  bool _saving = false;
+
+  Future<void> _save(Future<void> Function() action) async {
+    if (_saving || FirebaseAuth.instance.currentUser?.uid != widget.uid) return;
+    setState(() => _saving = true);
+    try {
+      await action();
+    } on FirebaseException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Could not save the change. Check the current request and try again.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: C.bg,
-      drawer: const AppDrawer(),
-      body: StreamBuilder<List<dynamic>>(
-        stream: Stream.fromFuture(fetchCrisisNews()),
-        builder: (context, snapshot) {
-          final articles = snapshot.data ?? [];
-          final itemCount = articles.length > 3 ? 3 : articles.length;
-
-          return CustomScrollView(
-            slivers: [
-              // News ticker (shows only when data loaded and non-empty)
-              if (snapshot.connectionState != ConnectionState.waiting &&
-                  itemCount > 0)
-                SliverList(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    return Container(
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: Color(0x1AFFFFFF)),
-                        ),
-                        color: Color(0x66131313),
-                      ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 4,
-                        ),
-                        leading: const Icon(Icons.warning, color: C.error),
-                        title: Text(
-                          articles[index]['title'] ?? 'CRISIS ALERT',
-                          style: const TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: C.onSurface,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          (articles[index]['source']?['name'] ?? 'SYS_LOG')
-                              .toUpperCase(),
-                          style: const TextStyle(
-                            fontFamily: 'SpaceGrotesk',
-                            fontSize: 10,
-                            letterSpacing: 1.5,
-                            color: C.primary,
-                          ),
-                        ),
-                      ),
-                    );
-                  }, childCount: itemCount),
-                )
-              else if (snapshot.connectionState == ConnectionState.waiting)
-                const SliverToBoxAdapter(
-                  child: LinearProgressIndicator(
-                    color: C.primary,
-                    backgroundColor: C.surfaceMid,
-                  ),
-                ),
-
-              // Main scrollable content
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(24, 32, 24, 120),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate([
-                    // Hero
-                    const Text(
-                      'Peer\nPortal',
-                      style: TextStyle(
-                        fontFamily: 'SpaceGrotesk',
-                        fontWeight: FontWeight.w900,
-                        fontSize: 52,
-                        letterSpacing: -2,
-                        height: 0.95,
-                        color: C.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Illustrative community requests, not verified or dispatched.',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 14,
-                        color: C.onSurfaceVar,
-                        height: 1.5,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-
-                    // I Need Help
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pushNamed('/sos'),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 36),
-                        decoration: BoxDecoration(
-                          color: C.primary,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Column(
-                          children: [
-                            Icon(Icons.emergency, color: C.onPrimary, size: 40),
-                            SizedBox(height: 12),
-                            Text(
-                              'I Need Help',
-                              style: TextStyle(
-                                fontFamily: 'SpaceGrotesk',
-                                fontWeight: FontWeight.w900,
-                                fontSize: 20,
-                                letterSpacing: 3,
-                                color: C.onPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // I Can Help
-                    GestureDetector(
-                      onTap: () {},
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 36),
-                        decoration: BoxDecoration(
-                          color: C.surfaceHigh,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Column(
-                          children: [
-                            Icon(
-                              Icons.volunteer_activism,
-                              color: C.onSurface,
-                              size: 40,
-                            ),
-                            SizedBox(height: 12),
-                            Text(
-                              'I Can Help',
-                              style: TextStyle(
-                                fontFamily: 'SpaceGrotesk',
-                                fontWeight: FontWeight.w900,
-                                fontSize: 20,
-                                letterSpacing: 3,
-                                color: C.onSurface,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // AI Chat Bot
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pushNamed('/ai_help'),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 24,
-                          horizontal: 20,
-                        ),
-                        decoration: BoxDecoration(
-                          color: C.surfaceLow,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: C.outlineVar.withOpacity(0.2),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: C.surfaceHigh,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(
-                                Icons.terminal,
-                                color: Colors.white,
-                                size: 28,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'AI Chat Bot',
-                                    style: TextStyle(
-                                      fontFamily: 'SpaceGrotesk',
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 18,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  SizedBox(height: 4),
-                                  Text(
-                                    'Tactical INTEL & assistance module',
-                                    style: TextStyle(
-                                      fontFamily: 'Inter',
-                                      fontSize: 12,
-                                      color: Color(0xFF888888),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Icon(
-                              Icons.chevron_right,
-                              color: Color(0xFF666666),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    // Nearby Requests
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'NEARBY REQUESTS',
-                          style: TextStyle(
-                            fontFamily: 'SpaceGrotesk',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 3.5,
-                            color: C.outline,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: C.surfaceHighest,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Text(
-                            'DEMO ONLY',
-                            style: TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-
-                    _requestCard(
-                      '0.4 KM AWAY • 12M AGO',
-                      'Medical Supplies',
-                      'Requires insulin (Type 1) and sterile gauze. Sector 4 - Residential Block 12.',
-                      urgent: true,
-                    ),
-                    const SizedBox(height: 20),
-                    _requestCard(
-                      '1.2 KM AWAY • 45M AGO',
-                      'Potable Water',
-                      '5 Gallon emergency reserve needed for elderly resident center. No filtration available.',
-                    ),
-                    const SizedBox(height: 20),
-                    _requestCard(
-                      '2.8 KM AWAY • 1H AGO',
-                      'Heavy Lifting',
-                      'Debris clearing required at main entrance of Community Shelter A. 2+ volunteers.',
-                    ),
-                    const SizedBox(height: 32),
-
-                    // Map section
-                    const SectionLabel('TACTICAL MAP INSIGHT'),
-                    const SizedBox(height: 12),
-                    Container(
-                      height: 180,
-                      decoration: BoxDecoration(
-                        color: C.surfaceMid,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Stack(
-                          children: [
-                            CustomPaint(
-                              painter: _CommunityMap(),
-                              size: Size.infinite,
-                            ),
-                            Container(color: const Color(0x66000000)),
-                            Center(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xCC0A0A0A),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: const Text(
-                                      'TAP TO VIEW FULL MAP',
-                                      style: TextStyle(
-                                        fontFamily: 'SpaceGrotesk',
-                                        fontSize: 11,
-                                        letterSpacing: 2,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ]),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _requestCard(
-    String meta,
-    String title,
-    String desc, {
-    bool urgent = false,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: C.surfaceLow,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
+    final data = widget.request.data();
+    final mine = data['ownerUid'] == widget.uid;
+    final open = data['status'] == 'open';
+    final kind = data['kind'] as String? ?? 'request';
+    final theme = Theme.of(context);
+    final postedAt = (data['createdAt'] as Timestamp?)?.toDate();
+    final localization = MaterialLocalizations.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_postKinds[kind] ?? 'Neighborhood update',
+                style: theme.textTheme.labelMedium),
+            const SizedBox(height: 4),
+            Text(data['title'] as String, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(data['details'] as String),
+            const SizedBox(height: 8),
+            if (postedAt != null)
               Text(
-                meta,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 2.5,
-                  color: C.outline,
-                ),
-              ),
-              if (urgent)
-                const PulseDot(color: C.error, size: 8)
-              else
-                const SizedBox(
-                  width: 8,
-                  height: 8,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: C.surfaceBright,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: const TextStyle(
-              fontFamily: 'SpaceGrotesk',
-              fontWeight: FontWeight.w700,
-              fontSize: 18,
-              letterSpacing: -0.5,
-              color: C.primary,
+                  '${localization.formatShortDate(postedAt)} · ${localization.formatTimeOfDay(TimeOfDay.fromDateTime(postedAt))}',
+                  style: theme.textTheme.bodySmall),
+            Text(
+              widget.request.metadata.hasPendingWrites
+                  ? 'Sync pending'
+                  : kind == 'safety'
+                      ? 'Shared by a neighbor · Verify with official sources'
+                      : kind != 'request'
+                          ? 'Shared by a neighbor'
+                          : open
+                              ? 'Open'
+                              : 'Closed',
+              style: theme.textTheme.labelMedium,
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            desc,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 13,
-              color: C.onSurfaceVar,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              onPressed: () {},
-              style: TextButton.styleFrom(
-                backgroundColor: C.primary,
-                foregroundColor: C.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
-                ),
+            if (kind == 'request' && mine) ...[
+              const SizedBox(height: 8),
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: _ownerOffers,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Text('Offers are unavailable.');
+                  }
+                  final count = snapshot.data?.size;
+                  return Text(count == null
+                      ? 'Loading offers…'
+                      : '$count ${count == 1 ? 'offer' : 'offers'} to help');
+                },
               ),
-              child: const Text(
-                'ACCEPT HELP',
-                style: TextStyle(
-                  fontFamily: 'SpaceGrotesk',
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                  letterSpacing: 2,
+              if (open)
+                TextButton(
+                  onPressed: _saving || widget.request.metadata.hasPendingWrites
+                      ? null
+                      : () => _save(
+                            () => widget.request.reference
+                                .update({'status': 'closed'}),
+                          ),
+                  child: const Text('Close request'),
                 ),
+            ] else if (kind == 'request')
+              StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                stream: _offerState,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Text('Your offer status is unavailable.');
+                  }
+                  final offer = snapshot.data;
+                  if (offer == null) return const SizedBox.shrink();
+                  if (!open && !offer.exists) return const SizedBox.shrink();
+                  final pending = _saving || offer.metadata.hasPendingWrites;
+                  return TextButton(
+                    onPressed: pending
+                        ? null
+                        : () => _save(offer.exists
+                            ? _myOffer.delete
+                            : () => _myOffer.set(
+                                {'createdAt': FieldValue.serverTimestamp()})),
+                    child: Text(pending
+                        ? 'Syncing offer…'
+                        : offer.exists
+                            ? 'Withdraw offer'
+                            : 'I can help'),
+                  );
+                },
               ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
-}
-
-class _CommunityMap extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()
-      ..color = const Color(0xFF181818)
-      ..strokeWidth = 1;
-    for (double x = 0; x < size.width; x += 30) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), p);
-    }
-    for (double y = 0; y < size.height; y += 30) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
-    }
-    // Markers
-    final red = Paint()..color = const Color(0x33FF453A);
-    canvas.drawCircle(Offset(size.width * 0.3, size.height * 0.4), 20, red);
-    canvas.drawCircle(Offset(size.width * 0.7, size.height * 0.6), 15, red);
-  }
-
-  @override
-  bool shouldRepaint(_) => false;
 }

@@ -87,8 +87,12 @@ class _AppDrawerState extends State<AppDrawer> {
                 Icons.gps_fixed, 'GPS', 'Check the live fix on the SOS screen'),
             _dataItem(Icons.cloud_outlined, 'Cloud sync',
                 'Reports retry while the app is open'),
-            _dataItem(Icons.bluetooth, 'Nearby mesh',
-                'Peer reception is not confirmed'),
+            _dataItem(
+                Icons.bluetooth,
+                'Nearby chat',
+                widget.pilot
+                    ? 'Pair phones to exchange offline alerts'
+                    : 'Nearby delivery unavailable'),
             ListTile(
               leading: const Icon(Icons.contact_emergency_outlined),
               title: const Text('Emergency card & SOS queue'),

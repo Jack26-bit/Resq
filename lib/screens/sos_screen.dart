@@ -13,9 +13,12 @@ import '../widgets/app_drawer.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/offline_mesh_service.dart';
+import 'nearby_chat_screen.dart';
 
 class SosScreen extends StatefulWidget {
-  const SosScreen({super.key, this.readLocation});
+  const SosScreen({super.key, this.readLocation, this.nearbyAlerts = false});
+
+  final bool nearbyAlerts;
 
   final Future<Position?> Function()? readLocation;
 
@@ -84,6 +87,7 @@ class _SosScreenState extends State<SosScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: C.bg,
@@ -92,33 +96,14 @@ class _SosScreenState extends State<SosScreen> {
         children: [
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 120),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Report SOS',
-                    style: TextStyle(
-                      fontFamily: 'SpaceGrotesk',
-                      fontWeight: FontWeight.w900,
-                      fontSize: 48,
-                      letterSpacing: -2,
-                      color: Colors.white,
-                      height: 1,
-                    ),
-                  ),
+                  Text('Report SOS', style: textTheme.displayMedium),
                   const SizedBox(height: 8),
                   const Text(
-                    'Prepare and save your emergency report',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      color: C.onSurfaceVar,
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  const Text(
-                    'ResQ is not an emergency dispatch service. Contact local emergency services directly when possible.',
+                    'For real emergencies, contact local emergency services directly.',
                     style: TextStyle(color: C.onSurfaceVar),
                   ),
                   TextButton.icon(
@@ -129,11 +114,6 @@ class _SosScreenState extends State<SosScreen> {
                   ),
                   _locationCard(),
                   const SizedBox(height: 20),
-
-                  const Text(
-                    'Smart Scan is unavailable pending provider and privacy validation.',
-                  ),
-                  const SizedBox(height: 12),
                   _descriptionField(),
                   const SizedBox(height: 20),
                   Row(
@@ -187,67 +167,26 @@ class _SosScreenState extends State<SosScreen> {
                   ],
                   const SizedBox(height: 20),
                   _criticalitySection(),
-                  const Text(
-                    'Nearby delivery is unavailable in this phase. No peer receipt is claimed.',
-                  ),
-                  const SizedBox(height: 28),
-                  GestureDetector(
-                    onTap: _isSending ? null : _submitSOS,
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                      decoration: BoxDecoration(
-                        color: _isSending ? C.surfaceHigh : C.primary,
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: _isSending
-                            ? []
-                            : [
-                                BoxShadow(
-                                  color: Colors.white.withOpacity(0.1),
-                                  blurRadius: 50,
-                                ),
-                              ],
-                      ),
-                      child: _isSending
-                          ? const Center(
-                              child: SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(
-                                  color: C.primary,
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            )
-                          : const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Send SOS',
-                                  style: TextStyle(
-                                    fontFamily: 'SpaceGrotesk',
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 22,
-                                    color: C.onPrimary,
-                                  ),
-                                ),
-                                SizedBox(width: 12),
-                                Icon(Icons.send, color: C.onPrimary, size: 22),
-                              ],
-                            ),
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    onPressed: _isSending ? null : _submitSOS,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: C.error,
+                      foregroundColor: C.onError,
+                      minimumSize: const Size(0, 52),
                     ),
+                    icon: _isSending
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.fact_check_outlined),
+                    label: Text(_isSending ? 'Working…' : 'Review SOS report'),
                   ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'The app saves your report on this device and attempts delivery.',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 10,
-                      letterSpacing: 1.5,
-                      color: C.outline,
-                      height: 1.5,
-                    ),
-                    textAlign: TextAlign.center,
+                  const SizedBox(height: 8),
+                  Text(
+                    'Saved reports stay on this device until they can sync. No peer or responder receipt is confirmed.',
+                    style: textTheme.bodySmall?.copyWith(color: C.onSurfaceVar),
                   ),
                 ],
               ),
@@ -272,14 +211,15 @@ class _SosScreenState extends State<SosScreen> {
     final status = _locating
         ? 'Checking location…'
         : fix == null
-        ? 'Location unavailable'
-        : 'Approximate fix available (±${position!.accuracy.round()} m)';
+            ? 'Location unavailable'
+            : 'Approximate fix available (±${position!.accuracy.round()} m)';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: C.surfaceLow,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: C.outlineVar),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,28 +282,11 @@ class _SosScreenState extends State<SosScreen> {
             ),
           ),
         ),
-        Container(
-          decoration: BoxDecoration(
-            color: C.surfaceLow,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.all(20),
-          child: TextField(
-            controller: _desc,
-            maxLines: 5,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontWeight: FontWeight.w500,
-              fontSize: 16,
-              color: C.onSurface,
-            ),
-            decoration: const InputDecoration(
-              hintText: 'Medical emergency, structural collapse, or immediate threat...',
-              hintStyle: TextStyle(color: C.outlineVar, fontSize: 15),
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: EdgeInsets.zero,
-            ),
+        TextField(
+          controller: _desc,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            hintText: 'Describe what happened and what help is needed.',
           ),
         ),
       ],
@@ -377,14 +300,8 @@ class _SosScreenState extends State<SosScreen> {
         const Padding(
           padding: EdgeInsets.only(left: 4, bottom: 12),
           child: Text(
-            'CRITICALITY LEVEL',
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 2.5,
-              color: C.outline,
-            ),
+            'Report type',
+            style: TextStyle(fontWeight: FontWeight.w600),
           ),
         ),
         Wrap(
@@ -392,36 +309,12 @@ class _SosScreenState extends State<SosScreen> {
           runSpacing: 8,
           children: _types.map((t) {
             final sel = _selected == t;
-            return GestureDetector(
-              onTap: () => setState(() => _selected = t),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: sel ? C.error : C.surfaceHigh,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: sel
-                      ? [
-                          BoxShadow(
-                            color: C.error.withOpacity(0.1),
-                            blurRadius: 12,
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Text(
-                  t.toUpperCase(),
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.5,
-                    color: sel ? C.onError : C.onSurface,
-                  ),
-                ),
-              ),
+            return ChoiceChip(
+              label: Text(t),
+              selected: sel,
+              onSelected: (_) => setState(() => _selected = t),
+              selectedColor: C.primaryContainer,
+              side: const BorderSide(color: C.outlineVar),
             );
           }).toList(),
         ),
@@ -549,8 +442,7 @@ class _SosScreenState extends State<SosScreen> {
       );
       if (ok != true ||
           !mounted ||
-          FirebaseAuth.instance.currentUser?.uid != user.uid)
-        return;
+          FirebaseAuth.instance.currentUser?.uid != user.uid) return;
       final data = <String, dynamic>{
         'ownerUid': user.uid,
         'timestamp': DateTime.now().toUtc().toIso8601String(),
@@ -569,12 +461,12 @@ class _SosScreenState extends State<SosScreen> {
           throw StateError('Attachments must total 20 MB or less.');
         }
         final name = file.name.toLowerCase();
-        final contentType =
-            file.mimeType ??
+        final contentType = file.mimeType ??
             switch (name.split('.').last) {
               'mp4' || 'm4v' => 'video/mp4',
               'mov' => 'video/quicktime',
               'webm' => 'video/webm',
+              '3gp' => 'video/3gpp',
               'png' => 'image/png',
               'heic' => 'image/heic',
               'heif' => 'image/heif',
@@ -582,9 +474,23 @@ class _SosScreenState extends State<SosScreen> {
               'gif' => 'image/gif',
               'jpg' || 'jpeg' => 'image/jpeg',
               _ => throw StateError(
-                'Unsupported attachment type: ${file.name}',
-              ),
+                  'Unsupported attachment type: ${file.name}',
+                ),
             };
+        if (!const {
+          'image/jpeg',
+          'image/png',
+          'image/heic',
+          'image/heif',
+          'image/webp',
+          'image/gif',
+          'video/mp4',
+          'video/quicktime',
+          'video/webm',
+          'video/3gpp',
+        }.contains(contentType)) {
+          throw StateError('Use a supported photo or video format.');
+        }
         files.add({
           'name': file.name,
           'contentType': contentType,
@@ -607,7 +513,7 @@ class _SosScreenState extends State<SosScreen> {
         _includeApprox = false;
         _mediaFiles.clear();
       });
-      _showQueued(context, hasLocation: data['location'] != null);
+      _showQueued(context, hasLocation: data['location'] != null, type: type);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -622,15 +528,15 @@ class _SosScreenState extends State<SosScreen> {
     }
   }
 
-  void _showQueued(BuildContext context, {required bool hasLocation}) {
-    final detail =
-        'Your SOS was saved on this device. ResQ will retry '
+  void _showQueued(BuildContext context,
+      {required bool hasLocation, required String type}) {
+    final detail = 'Your SOS was saved on this device. ResQ will retry '
         'sending it while the app is open. Delivery has not been confirmed. You can check the device queue from the emergency card.'
         '${hasLocation ? '' : '\n\nGPS location was unavailable.'}';
 
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: C.surfaceMid,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: const Text(
@@ -650,9 +556,20 @@ class _SosScreenState extends State<SosScreen> {
           ),
         ),
         actions: [
+          if (widget.nearbyAlerts)
+            TextButton(
+              onPressed: () {
+                final navigator = Navigator.of(context);
+                Navigator.pop(dialogContext);
+                navigator.push(MaterialPageRoute<void>(
+                  builder: (_) => NearbyChatScreen(alertDraft: 'SOS: $type'),
+                ));
+              },
+              child: const Text('Share nearby alert'),
+            ),
           TextButton(
             onPressed: () {
-              Navigator.pop(context);
+              Navigator.pop(dialogContext);
             },
             child: const Text(
               'ACKNOWLEDGE',

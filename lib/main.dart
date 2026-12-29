@@ -7,40 +7,39 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
 import 'firebase_options.dart';
+import 'core/build_mode.dart';
+import 'screens/nearby_chat_screen.dart';
+import 'screens/emergency_tools.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'screens/demo_screen.dart';
 import 'screens/local_preview_screen.dart';
 import 'theme/colors.dart';
+import 'theme/appearance.dart';
 import 'screens/signup_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/readiness_screen.dart';
+import 'screens/privacy_screen.dart';
+import 'screens/responder_inbox_screen.dart';
 import 'screens/sos_screen.dart';
 import 'screens/live_map_screen.dart';
 import 'screens/translate_screen.dart';
 import 'widgets/shared.dart';
 import 'widgets/app_drawer.dart';
 import 'services/offline_mesh_service.dart';
+import 'screens/local_image_scan_screen.dart';
 
 final GlobalKey<NavigatorState> globalNavigatorKey =
     GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: C.bg,
-      systemNavigationBarIconBrightness: Brightness.light,
-    ),
-  );
   runApp(const ResqApp());
 }
 
-class ResqApp extends StatelessWidget {
+class ResqApp extends StatefulWidget {
   const ResqApp({super.key});
 
   // Default false: portfolio/demo builds cannot enable external providers,

@@ -23,6 +23,8 @@ class OfflineMeshService {
   Future<Database>? _database;
   Future<void>? _sync;
   Timer? _retryTimer;
+  final _activeReport = ValueNotifier<String?>(null);
+  ValueListenable<String?> get activeReport => _activeReport;
 
   Future<Database> _openDatabase() async {
     final directory = await getDatabasesPath();
@@ -96,8 +98,8 @@ class OfflineMeshService {
       final state = item.state == 'quarantined'
           ? 'quarantined legacy (never sent)'
           : uid != null && item.ownedBy(uid)
-          ? item.visibleState(now)
-          : null;
+              ? item.visibleState(now)
+              : null;
       if (state != null) counts[state] = (counts[state] ?? 0) + 1;
     }
     return counts;
@@ -106,6 +108,15 @@ class OfflineMeshService {
   Future<int> pendingReportCount({String? ownerUid}) async {
     final states = await ownerReportStates(ownerUid: ownerUid);
     return states['queued'] ?? 0;
+  }
+
+  Future<List<SosOutbox>> ownerReports(String uid) async {
+    final now = DateTime.now().toUtc();
+    return (await _readAll())
+        .entries
+        .map((entry) => SosOutbox.decode(entry.key, entry.value, now))
+        .where((item) => item.ownedBy(uid) && item.state != 'quarantined')
+        .toList();
   }
 
   @Deprecated("Nearby sharing disabled pending verified Phase 2 transport")
@@ -143,13 +154,18 @@ class OfflineMeshService {
         // an immediate retry loop. Stable report ID makes cloud write idempotent.
         final attempted = item.failed(now);
         await _persist(attempted);
-        final published = await _tryPublish(
-          item.id,
-          jsonEncode(item.report),
-          user.uid,
-        );
-        if (published && FirebaseAuth.instance.currentUser?.uid == user.uid) {
-          await _persist(attempted.acknowledged(DateTime.now().toUtc()));
+        _activeReport.value = item.id;
+        try {
+          final published = await _tryPublish(
+            item.id,
+            jsonEncode(item.report),
+            user.uid,
+          );
+          if (published && FirebaseAuth.instance.currentUser?.uid == user.uid) {
+            await _persist(attempted.acknowledged(DateTime.now().toUtc()));
+          }
+        } finally {
+          _activeReport.value = null;
         }
       }
     } catch (error) {
@@ -161,9 +177,9 @@ class OfflineMeshService {
     try {
       final data = jsonDecode(payload) as Map<String, dynamic>;
       if (data['ownerUid'] != uid ||
-          FirebaseAuth.instance.currentUser?.uid != uid)
-        return false;
+          FirebaseAuth.instance.currentUser?.uid != uid) return false;
       final files = data.remove('queuedMedia') as List<dynamic>? ?? [];
+      data['expectedAttachments'] = files.length;
       data['timestamp'] = Timestamp.fromDate(
         DateTime.parse(data['timestamp'] as String),
       );
@@ -184,10 +200,16 @@ class OfflineMeshService {
         if (FirebaseAuth.instance.currentUser?.uid != uid) return false;
         final ref = FirebaseStorage.instance.ref('sos_media/$uid/$id/$index');
         final contentType = file['contentType'] as String;
-        await ref.putData(
+        final upload = ref.putData(
           base64Decode(file['bytes'] as String),
           SettableMetadata(contentType: contentType),
         );
+        try {
+          await upload.timeout(const Duration(seconds: 45));
+        } on TimeoutException {
+          unawaited(upload.cancel());
+          rethrow;
+        }
         attachments.add({
           'name': file['name'] as String,
           'storagePath': ref.fullPath,
@@ -196,9 +218,8 @@ class OfflineMeshService {
       }
       if (FirebaseAuth.instance.currentUser?.uid != uid) return false;
       if (attachments.isNotEmpty) {
-        await report
-            .update({'media_attachments': attachments})
-            .timeout(const Duration(seconds: 30));
+        await report.update({'media_attachments': attachments}).timeout(
+            const Duration(seconds: 30));
       }
       return true;
     } catch (error) {

@@ -1,4 +1,4 @@
-# ResQ — AI-Powered Disaster Response System
+# ResQ — Neighborhood Community and Emergency Readiness
 
 ResQ is a portfolio prototype for fictional training exercises. Do not rely on it in a real emergency. The local preview stores test accounts and SOS reports in Firebase emulators. Mesh relay, broadcasts, community offers and provider tools use sample scenarios.
 
@@ -146,7 +146,7 @@ The project explores local SOS queuing, nearby sharing, and emergency coordinati
 
 - **Frontend:** Flutter
 - **Backend:** Firebase (Firestore, Auth, FCM)
-- **AI:** Google Gemini + ML Kit
+- **AI:** OpenAI Responses API, local Echo model, and ML Kit utilities
 - **Voice AI:** ElevenLabs
 - **Connectivity:** Nearby Connections (P2P Mesh)
 - **APIs:** Google Maps, Weather, Solar

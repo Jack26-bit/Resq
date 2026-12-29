@@ -6,83 +6,8 @@ class ResqBackground extends StatelessWidget {
   const ResqBackground({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  C.bg,
-                  C.surfaceLow,
-                  C.surfaceMid,
-                ],
-              ),
-            ),
-          ),
-        ),
-        const _GlowOrb(
-          alignment: Alignment(-0.9, -0.8),
-          color: C.primary,
-          size: 260,
-          opacity: 0.14,
-        ),
-        const _GlowOrb(
-          alignment: Alignment(0.9, -0.4),
-          color: C.info,
-          size: 220,
-          opacity: 0.12,
-        ),
-        const _GlowOrb(
-          alignment: Alignment(-0.8, 0.9),
-          color: C.green,
-          size: 240,
-          opacity: 0.08,
-        ),
-        child,
-      ],
-    );
-  }
-}
-
-class _GlowOrb extends StatelessWidget {
-  final Alignment alignment;
-  final Color color;
-  final double size;
-  final double opacity;
-  const _GlowOrb({
-    required this.alignment,
-    required this.color,
-    required this.size,
-    required this.opacity,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: alignment,
-      child: IgnorePointer(
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color.withValues(alpha: opacity),
-            boxShadow: [
-              BoxShadow(
-                color: color.withValues(alpha: opacity),
-                blurRadius: 120,
-                spreadRadius: 20,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor, child: child);
 }
 
 class ResqPage extends StatelessWidget {
@@ -179,7 +104,7 @@ class ResqTextField extends StatelessWidget {
       textInputAction: textInputAction,
       onSubmitted: onSubmitted,
       obscureText: obscureText,
-      style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: C.onSurface),
+      style: Theme.of(context).textTheme.bodyLarge,
       decoration: InputDecoration(
         hintText: hint,
         suffixIcon: suffixIcon,
