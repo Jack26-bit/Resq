@@ -2,28 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../theme/colors.dart';
-import 'shared.dart';
 
 /// Reusable tactical drawer used across all shell screens.
 class AppDrawer extends StatefulWidget {
-  const AppDrawer({super.key});
+  const AppDrawer({super.key, this.localPreview = false});
+
+  final bool localPreview;
 
   @override
   State<AppDrawer> createState() => _AppDrawerState();
 }
 
 class _AppDrawerState extends State<AppDrawer> {
-  bool _cloudSync = true;
-  bool _meshRelay = true;
-  bool _fmReceiver = false;
-
   @override
   Widget build(BuildContext context) {
     return Drawer(
       backgroundColor: C.surfaceLow,
       child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: ListView(
           children: [
             // Header
             Padding(
@@ -87,65 +83,25 @@ class _AppDrawerState extends State<AppDrawer> {
                       color: Color(0xFF666666))),
             ),
             const SizedBox(height: 12),
-            _dataItem(Icons.gps_fixed, 'Real-time GPS', '40.7128° N, 74.0060° W'),
-            _dataItem(Icons.phone_android, 'Device Mesh Identity', 'RQ-UNIT-8F3A2C'),
-            _dataItem(Icons.sensors, 'Radio Frequency Access', 'VHF / UHF / FM'),
-
-            const SizedBox(height: 16),
-            const Divider(color: Color(0xFF2A2A2A), height: 1),
-            const SizedBox(height: 16),
-
-            // Connectivity Controls
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text('CONNECTIVITY CONTROLS',
-                  style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 9,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 3,
-                      color: Color(0xFF666666))),
+            _dataItem(
+                Icons.gps_fixed, 'GPS', 'Check the live fix on the SOS screen'),
+            _dataItem(Icons.cloud_outlined, 'Cloud sync',
+                'Reports retry while the app is open'),
+            _dataItem(
+                Icons.bluetooth,
+                'Nearby chat',
+                widget.pilot
+                    ? 'Pair phones to exchange offline alerts'
+                    : 'Nearby delivery unavailable'),
+            ListTile(
+              leading: const Icon(Icons.contact_emergency_outlined),
+              title: const Text('Emergency card & SOS queue'),
+              subtitle: const Text('Saved contact and local pending reports'),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).pushNamed('/readiness');
+              },
             ),
-            const SizedBox(height: 8),
-            _buildToggle(
-              'Internet Cloud-Sync',
-              _cloudSync,
-              C.info,
-              (v) => setState(() => _cloudSync = v),
-            ),
-            _buildToggle(
-              'P2P Mesh Relay',
-              _meshRelay,
-              C.info,
-              (v) => setState(() => _meshRelay = v),
-            ),
-            _buildToggle(
-              'FM Receiver Mode',
-              _fmReceiver,
-              const Color(0xFFFF3B30),
-              (v) => setState(() => _fmReceiver = v),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, color: Color(0xFFFF9500), size: 14),
-                  SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '⚠️ Plug in headphones for antenna signal',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 10,
-                        color: Color(0xFFFF9500),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
             const Divider(color: Color(0xFF2A2A2A), height: 1),
             const SizedBox(height: 16),
 
@@ -163,8 +119,8 @@ class _AppDrawerState extends State<AppDrawer> {
             const SizedBox(height: 8),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              leading: const Icon(Icons.translate_rounded,
-                  color: C.info, size: 20),
+              leading:
+                  const Icon(Icons.translate_rounded, color: C.info, size: 20),
               title: const Text('TRANSLATE',
                   style: TextStyle(
                       fontFamily: 'SpaceGrotesk',
@@ -200,8 +156,7 @@ class _AppDrawerState extends State<AppDrawer> {
             const SizedBox(height: 8),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              leading: const Icon(Icons.group_add,
-                  color: C.primary, size: 20),
+              leading: const Icon(Icons.group_add, color: C.primary, size: 20),
               title: const Text('ADD MEMBER',
                   style: TextStyle(
                       fontFamily: 'SpaceGrotesk',
@@ -220,59 +175,46 @@ class _AppDrawerState extends State<AppDrawer> {
                 _showAddFamilyMemberDialog(context);
               },
             ),
+            if (widget.localPreview) ...[
+              ListTile(
+                leading: const Icon(Icons.school_outlined),
+                title: const Text('SOS training simulation'),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.pushNamed('/training');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('Sign out of local preview'),
+                onTap: () async {
+                  final navigator = Navigator.of(context);
+                  await FirebaseAuth.instance.signOut();
+                  if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
+                },
+              ),
+            ],
             // Footer version
             const Padding(
               padding: EdgeInsets.all(20),
               child: Row(
                 children: [
-                  PulseDot(color: C.green),
+                  Icon(Icons.info_outline, color: C.onSurfaceVar, size: 16),
                   SizedBox(width: 8),
-                  Text('MESH NETWORK ACTIVE · v2.4.1',
-                      style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 9,
-                          letterSpacing: 1.5,
-                          color: Color(0xFF666666))),
+                  Expanded(
+                      child: Text('ResQ · Delivery is not guaranteed',
+                          style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 9,
+                              letterSpacing: 1.5,
+                              color: Color(0xFF666666)))),
                 ],
               ),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildToggle(String label, bool value, Color activeColor, ValueChanged<bool> onChanged) {
-    return SwitchListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-      title: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: value ? activeColor : const Color(0xFF444444),
-              boxShadow: value
-                  ? [BoxShadow(color: activeColor.withValues(alpha: 0.5), blurRadius: 6)]
-                  : null,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(label,
-              style: const TextStyle(
-                  fontFamily: 'SpaceGrotesk',
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
-                  color: Colors.white)),
-        ],
-      ),
-      value: value,
-      activeThumbColor: Colors.white,
-      activeTrackColor: activeColor.withValues(alpha: 0.3),
-      inactiveThumbColor: const Color(0xFF555555),
-      inactiveTrackColor: const Color(0xFF2A2A2A),
-      onChanged: onChanged,
     );
   }
 
@@ -350,7 +292,8 @@ class _AppDrawerState extends State<AppDrawer> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('CANCEL', style: TextStyle(color: C.onSurfaceVar)),
+            child:
+                const Text('CANCEL', style: TextStyle(color: C.onSurfaceVar)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: C.primary),

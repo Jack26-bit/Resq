@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/colors.dart';
+import '../theme/appearance.dart';
 
 // ─── News Ticker ────────────────────────────────────────────────────────────
 class NewsTicker extends StatefulWidget {
@@ -16,15 +17,19 @@ class NewsTicker extends StatefulWidget {
   State<NewsTicker> createState() => _NewsTickerState();
 }
 
-class _NewsTickerState extends State<NewsTicker> with SingleTickerProviderStateMixin {
+class _NewsTickerState extends State<NewsTicker>
+    with SingleTickerProviderStateMixin {
   late AnimationController _ctrl;
   late Animation<double> _anim;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 25))..repeat();
-    _anim = Tween<double>(begin: 1.0, end: -1.5).animate(CurvedAnimation(parent: _ctrl, curve: Curves.linear));
+    _ctrl =
+        AnimationController(vsync: this, duration: const Duration(seconds: 25))
+          ..repeat();
+    _anim = Tween<double>(begin: 1.0, end: -1.5)
+        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.linear));
   }
 
   @override
@@ -87,6 +92,7 @@ class ResQAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Material(
       color: Colors.transparent,
       child: Container(
@@ -95,11 +101,11 @@ class ResQAppBar extends StatelessWidget implements PreferredSizeWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              C.surfaceLowest.withValues(alpha: 0.96),
-              C.surfaceLowest.withValues(alpha: 0.88),
+              scheme.surfaceContainerLowest.withValues(alpha: 0.96),
+              scheme.surfaceContainerLowest.withValues(alpha: 0.88),
             ],
           ),
-          border: Border(bottom: BorderSide(color: C.outlineVar.withValues(alpha: 0.6))),
+          border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.35),
@@ -117,13 +123,14 @@ class ResQAppBar extends StatelessWidget implements PreferredSizeWidget {
               child: Row(
                 children: [
                   InkResponse(
-                    onTap: showBack ? () => Navigator.of(context).pop() : onMenu,
+                    onTap:
+                        showBack ? () => Navigator.of(context).pop() : onMenu,
                     radius: 22,
                     child: Padding(
                       padding: const EdgeInsets.all(8),
                       child: Icon(
                         showBack ? Icons.arrow_back : Icons.menu,
-                        color: C.onSurface,
+                        color: scheme.onSurface,
                         size: 22,
                       ),
                     ),
@@ -135,7 +142,7 @@ class ResQAppBar extends StatelessWidget implements PreferredSizeWidget {
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.4,
-                            color: C.onSurface,
+                            color: scheme.onSurface,
                           ),
                     ),
                   ),
@@ -163,28 +170,31 @@ class ResQBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return NavigationBar(
       selectedIndex: activeIndex,
       onDestinationSelected: onTap,
-      backgroundColor: C.surfaceLowest,
-      indicatorColor: C.primaryContainer,
-      destinations: const [
-        NavigationDestination(
+      height: 66,
+      elevation: 0,
+      backgroundColor: scheme.surfaceContainerLowest,
+      indicatorColor: scheme.primaryContainer,
+      destinations: [
+        const NavigationDestination(
           icon: Icon(Icons.dashboard_outlined),
           selectedIcon: Icon(Icons.dashboard),
           label: 'Home',
         ),
         NavigationDestination(
           icon: Icon(Icons.sos_outlined),
-          selectedIcon: Icon(Icons.sos, color: C.error),
+          selectedIcon: Icon(Icons.sos, color: scheme.error),
           label: 'SOS',
         ),
-        NavigationDestination(
+        const NavigationDestination(
           icon: Icon(Icons.chat_bubble_outline),
           selectedIcon: Icon(Icons.chat_bubble),
           label: 'Mesh',
         ),
-        NavigationDestination(
+        const NavigationDestination(
           icon: Icon(Icons.smart_toy_outlined),
           selectedIcon: Icon(Icons.smart_toy),
           label: 'AI',
@@ -195,16 +205,24 @@ class ResQBottomNav extends StatelessWidget {
 }
 
 class ResqShellHeader extends StatelessWidget {
-  const ResqShellHeader({super.key});
+  const ResqShellHeader(
+      {super.key, this.localPreview = false, this.pilot = false});
+
+  final bool localPreview;
+  final bool pilot;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: C.surfaceLowest,
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+      ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          padding: const EdgeInsets.fromLTRB(8, 6, 20, 6),
           child: Row(
             children: [
               IconButton(
@@ -212,12 +230,25 @@ class ResqShellHeader extends StatelessWidget {
                 onPressed: () => Scaffold.of(context).openDrawer(),
                 icon: const Icon(Icons.menu),
               ),
-              const SizedBox(width: 8),
-              const Icon(Icons.shield_outlined, color: C.primary),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
               Expanded(
-                child: Text('ResQ', style: Theme.of(context).textTheme.titleLarge),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('ResQ', style: Theme.of(context).textTheme.titleLarge),
+                    if (localPreview || pilot)
+                      Text(
+                        pilot
+                            ? 'Closed pilot / No emergency dispatch'
+                            : 'Training only / No emergency dispatch',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                      ),
+                  ],
+                ),
               ),
+              const AppearanceButton(),
             ],
           ),
         ),
@@ -236,15 +267,23 @@ class PulseDot extends StatefulWidget {
   State<PulseDot> createState() => _PulseDotState();
 }
 
-class _PulseDotState extends State<PulseDot> with SingleTickerProviderStateMixin {
+class _PulseDotState extends State<PulseDot>
+    with SingleTickerProviderStateMixin {
   late AnimationController _ctrl;
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1200))
+      ..repeat(reverse: true);
   }
+
   @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(

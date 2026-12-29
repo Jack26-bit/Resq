@@ -15,47 +15,101 @@ class PlatformSosQueue {
       (request.result as IDBDatabase).createObjectStore(_store);
     }).toJS;
     request.onsuccess = ((Event _) {
-      result.complete(request.result as IDBDatabase);
+      final database = request.result as IDBDatabase;
+      if (result.isCompleted) {
+        database.close();
+        return;
+      }
+      database.onversionchange = ((Event _) {
+        database.close();
+        _opening = null;
+      }).toJS;
+      result.complete(database);
     }).toJS;
     request.onerror = ((Event _) {
-      result.completeError(StateError('Could not open the browser SOS queue.'));
+      if (!result.isCompleted)
+        result.completeError(
+          StateError('Could not open the browser SOS queue.'),
+        );
+    }).toJS;
+    request.onblocked = ((Event _) {
+      if (!result.isCompleted)
+        result.completeError(
+          StateError('Browser queue is blocked by another tab.'),
+        );
     }).toJS;
     return result.future;
   }
 
   Future<void> save(String id, String payload) async {
     await _transaction('readwrite', (store) {
-      return store.put(jsonEncode([id, payload]).toJS, id.toJS);
+      store.put(jsonEncode([id, payload]).toJS, id.toJS);
+      return () {};
     });
   }
 
   Future<Map<String, String>> readAll() async {
-    final result = await _transaction('readonly', (store) => store.getAll());
-    final rows = (result as JSArray<JSString>).toDart;
-    return Map.fromEntries(rows.map((row) {
-      final values = jsonDecode(row.toDart) as List<dynamic>;
-      return MapEntry(values[0] as String, values[1] as String);
-    }));
+    return _transaction('readonly', (store) {
+      final keys = store.getAllKeys();
+      final rows = store.getAll();
+      return () {
+        final ids = (keys.result as JSArray<JSAny?>).toDart;
+        final values = (rows.result as JSArray<JSAny?>).toDart;
+        final reports = <String, String>{};
+        for (var index = 0; index < ids.length; index++) {
+          final key = ids[index];
+          if (!key.typeofEquals('string')) continue;
+          final id = (key as JSString).toDart;
+          final value = values[index];
+          try {
+            final wrapper = jsonDecode((value as JSString).toDart);
+            if (wrapper is! List || wrapper.length != 2 || wrapper[0] != id) {
+              throw const FormatException('Mismatched browser queue key');
+            }
+            reports[id] = wrapper[1] as String;
+          } catch (_) {
+            // Return an invalid envelope so the outbox quarantines this row.
+            reports[id] = '';
+          }
+        }
+        return reports;
+      };
+    });
   }
 
   Future<void> remove(String id) async {
-    await _transaction('readwrite', (store) => store.delete(id.toJS));
+    await _transaction('readwrite', (store) {
+      store.delete(id.toJS);
+      return () {};
+    });
   }
 
-  Future<JSAny?> _transaction(
+  Future<T> _transaction<T>(
     String mode,
-    IDBRequest Function(IDBObjectStore) run,
+    T Function() Function(IDBObjectStore) run,
   ) async {
-    final database = await (_opening ??= _open());
+    final opening = _opening ??= _open();
+    late final IDBDatabase database;
+    try {
+      database = await opening;
+    } catch (_) {
+      if (identical(_opening, opening)) _opening = null;
+      rethrow;
+    }
     final transaction = database.transaction(_store.toJS, mode);
-    final done = Completer<JSAny?>();
-    final request = run(transaction.objectStore(_store));
+    final done = Completer<T>();
+    final readResult = run(transaction.objectStore(_store));
     transaction.oncomplete = ((Event _) {
-      done.complete(request.result);
+      try {
+        done.complete(readResult());
+      } catch (error, stackTrace) {
+        done.completeError(error, stackTrace);
+      }
     }).toJS;
     transaction.onabort = ((Event _) {
       done.completeError(
-          StateError('The browser could not save or read the SOS queue.'));
+        StateError('The browser could not save or read the SOS queue.'),
+      );
     }).toJS;
     return done.future;
   }

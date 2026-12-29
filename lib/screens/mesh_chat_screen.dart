@@ -111,14 +111,14 @@ class _MeshChatScreenState extends State<MeshChatScreen> {
                       Icon(Icons.bluetooth_connected,
                           color: C.primary, size: 16),
                       SizedBox(width: 8),
-                      Text('SECURE P2P MESH ACTIVE',
+                      Expanded(child: Text('Mesh prototype: peer delivery not confirmed. Avoid sensitive details.',
                           style: TextStyle(
                             fontFamily: 'Inter',
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 1.5,
                             color: C.primary,
-                          )),
+                          ))),
                     ],
                   ),
                 ),
@@ -187,7 +187,7 @@ class _MeshChatScreenState extends State<MeshChatScreen> {
                         color: Colors.white, size: 48),
                     SizedBox(height: 16),
                     Text(
-                      'Not available on web',
+                      'Mesh unavailable on this platform',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'SpaceGrotesk',

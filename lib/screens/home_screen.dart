@@ -1,66 +1,101 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
+
 import '../theme/colors.dart';
+import '../core/build_mode.dart';
 import '../widgets/ui_kit.dart';
+import 'emergency_tools.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.onOpenSos});
+  const HomeScreen({
+    super.key,
+    required this.onOpenSos,
+    this.onOpenMesh,
+    this.localPreview = false,
+  });
 
   final VoidCallback onOpenSos;
+  final VoidCallback? onOpenMesh;
+  final bool localPreview;
+
+  static const _previewDescriptions = {
+    '/map': 'Watch your saved reports in the local emulator',
+    '/mesh': 'Step through a simulated relay',
+    '/local': 'View a fictional incident',
+    '/disaster': 'View a sample broadcast and route',
+    '/war': 'View a fictional alert',
+    '/community': 'Try a sample volunteer workflow',
+    '/scan': 'View a sample recognition result',
+    '/translate': 'View a sample translation',
+  };
+
+  static const _previewDescriptions = {
+    '/map': 'Find your saved reports and their locations',
+    '/mesh': 'Step through a simulated relay',
+    '/disaster': 'Read neighborhood safety updates and open SOS',
+    '/war': 'View a fictional alert',
+    '/scan': 'View a sample recognition result',
+    '/translate': 'View a sample translation',
+  };
 
   static const _tools = <({
     String label,
     String description,
     IconData icon,
-    Color color,
     String route,
   })>[
     (
-      label: 'Live map',
-      description: 'View the tactical map',
+      label: 'My reports and map',
+      description: 'View your reports and open a saved location in Maps',
       icon: Icons.map_outlined,
-      color: C.info,
       route: '/map',
     ),
     (
+      label: 'Emergency card & SOS queue',
+      description: 'Save a trusted contact and check reports on this device',
+      icon: Icons.contact_emergency_outlined,
+      route: '/readiness',
+    ),
+    (
+      label: 'Nearby chat',
+      description: 'Unavailable pending transport verification',
+      icon: Icons.bluetooth_connected,
+      route: '/mesh',
+    ),
+    (
       label: 'Local incidents',
-      description: 'Find nearby alerts and shelters',
+      description: 'Unavailable pending source verification',
       icon: Icons.location_on_outlined,
-      color: C.green,
       route: '/local',
     ),
     (
       label: 'Disaster mode',
-      description: 'Flood, earthquake and wildfire tools',
+      description: 'Unavailable pending source verification',
       icon: Icons.warning_amber_rounded,
-      color: C.amber,
       route: '/disaster',
     ),
     (
       label: 'War mode',
-      description: 'Conflict response and resources',
+      description: 'Unavailable in this build',
       icon: Icons.shield_outlined,
-      color: C.error,
       route: '/war',
     ),
     (
       label: 'Community',
-      description: 'Connect with volunteers',
+      description: 'Unavailable pending workflow verification',
       icon: Icons.volunteer_activism_outlined,
-      color: C.primary,
       route: '/community',
     ),
     (
       label: 'Smart scan',
-      description: 'Open the damage assessment camera',
+      description: 'Unavailable pending privacy verification',
       icon: Icons.document_scanner_outlined,
-      color: C.primary,
       route: '/scan',
     ),
     (
       label: 'Translate',
       description: 'Open the translation tool',
       icon: Icons.translate,
-      color: C.info,
       route: '/translate',
     ),
   ];
@@ -73,12 +108,48 @@ class HomeScreen extends StatelessWidget {
         padding: EdgeInsets.zero,
         children: [
           ResqPage(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 128),
+            maxWidth: 640,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _EmergencyPanel(onPressed: onOpenSos),
-                const SizedBox(height: 28),
+                _EmergencyPanel(
+                    onPressed: onOpenSos,
+                    localPreview: localPreview,
+                    pilot: pilot),
+                const SizedBox(height: 16),
+                if (localPreview || pilot) ...[
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('Your neighborhood',
+                              style: textTheme.titleLarge),
+                          const SizedBox(height: 4),
+                          const Text(
+                              'Share local updates, volunteer, and find places nearby.'),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            onPressed: () =>
+                                Navigator.of(context).pushNamed('/community'),
+                            icon: const Icon(Icons.groups_outlined),
+                            label: const Text('Open community'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                Navigator.of(context).pushNamed('/nearby'),
+                            icon: const Icon(Icons.map_outlined),
+                            label: const Text('Nearby places'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 Semantics(
                   header: true,
                   child: Text('Response tools', style: textTheme.titleLarge),
@@ -89,8 +160,9 @@ class HomeScreen extends StatelessWidget {
                     const gap = 12.0;
                     final textScale =
                         MediaQuery.textScalerOf(context).scale(16) / 16;
-                    final columns =
-                        constraints.maxWidth >= 560 * textScale ? 2 : 1;
+                    final columns = constraints.maxWidth >= 560 * textScale
+                        ? 2
+                        : 1;
                     final width =
                         (constraints.maxWidth - gap * (columns - 1)) / columns;
 
@@ -103,16 +175,22 @@ class HomeScreen extends StatelessWidget {
                             width: width,
                             child: _ToolTile(
                               label: tool.label,
-                              description: tool.description,
+                              description: localPreview
+                                  ? _previewDescriptions[tool.route] ??
+                                        tool.description
+                                  : tool.description,
                               icon: tool.icon,
                               color: tool.color,
-                              onTap: () =>
-                                  Navigator.of(context).pushNamed(tool.route),
+                              onTap: tool.route == '/mesh' && onOpenMesh != null
+                                  ? onOpenMesh!
+                                  : () => Navigator.of(
+                                      context,
+                                    ).pushNamed(tool.route),
                             ),
                           ),
-                      ],
-                    );
-                  },
+                        ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -123,60 +201,118 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _EmergencyPanel extends StatelessWidget {
-  const _EmergencyPanel({required this.onPressed});
+class _EmergencyPanel extends StatefulWidget {
+  const _EmergencyPanel(
+      {required this.onPressed,
+      required this.localPreview,
+      required this.pilot});
 
   final VoidCallback onPressed;
+  final bool localPreview;
+  final bool pilot;
+
+  @override
+  State<_EmergencyPanel> createState() => _EmergencyPanelState();
+}
+
+class _EmergencyPanelState extends State<_EmergencyPanel> {
+  Stream<List<ConnectivityResult>>? _networks;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.localPreview || widget.pilot) _networks = _watchNetwork();
+  }
+
+  Stream<List<ConnectivityResult>> _watchNetwork() async* {
+    final connectivity = Connectivity();
+    try {
+      yield await connectivity.checkConnectivity();
+    } catch (_) {
+      yield const [];
+    }
+    yield* connectivity.onConnectivityChanged;
+  }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [C.errorContainer, C.surfaceLow],
-        ),
-        border: Border.all(color: C.error.withValues(alpha: 0.45)),
-        borderRadius: BorderRadius.circular(24),
-      ),
+    return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                color: C.errorContainer,
-                shape: BoxShape.circle,
-              ),
-              child: Padding(
-                padding: EdgeInsets.all(12),
-                child: Icon(Icons.emergency_share, color: C.onErrorContainer),
-              ),
-            ),
-            const SizedBox(height: 16),
             Semantics(
               header: true,
-              child: Text('Need urgent help?', style: textTheme.titleLarge),
+              child: Text('Emergency help', style: textTheme.titleLarge),
             ),
             const SizedBox(height: 4),
             Text(
-              'Review your details before sending.',
+              'Use official emergency services first. The dialer opens and you press Call.',
               style: textTheme.bodyMedium,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             FilledButton.icon(
-              onPressed: onPressed,
-              icon: const Icon(Icons.sos),
-              label: const Text('Open SOS report'),
+              onPressed: () => openIndiaEmergencyDialer(context),
+              icon: const Icon(Icons.call_outlined),
+              label: const Text('Dial 112 (India)'),
               style: FilledButton.styleFrom(
                 backgroundColor: C.error,
                 foregroundColor: C.onError,
                 minimumSize: const Size(0, 52),
               ),
             ),
+            OutlinedButton.icon(
+              onPressed: widget.onPressed,
+              icon: const Icon(Icons.sos),
+              label: const Text('Open SOS report'),
+            ),
+            if (widget.localPreview || widget.pilot) ...[
+              Text(widget.pilot
+                  ? 'Pilot reports go to the configured review inbox. Call emergency services for urgent help.'
+                  : 'SOS uses a test service. No staffed response team is configured.'),
+              const Divider(),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const TrustedShareScreen(),
+                )),
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Share with trusted contacts'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const PreparednessScreen(),
+                )),
+                icon: const Icon(Icons.menu_book_outlined),
+                label: const Text('Emergency preparedness'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).pushNamed('/training'),
+                icon: const Icon(Icons.school_outlined),
+                label: const Text('Start practice'),
+              ),
+              const SizedBox(height: 8),
+              StreamBuilder<List<ConnectivityResult>>(
+                stream: _networks,
+                builder: (context, snapshot) {
+                  final links = snapshot.data;
+                  final status = snapshot.hasError ||
+                          links == null ||
+                          links.isEmpty
+                      ? 'Network status unknown.'
+                      : links.every((link) => link == ConnectivityResult.none)
+                          ? 'No device network connection detected.'
+                          : 'Device network connected. Service availability unverified.';
+                  return Text(status);
+                },
+              ),
+              const Text(
+                  'Location checked when requested. SOS reports use the cloud when connected.'),
+            ],
           ],
         ),
       ),
@@ -189,43 +325,26 @@ class _ToolTile extends StatelessWidget {
     required this.label,
     required this.description,
     required this.icon,
-    required this.color,
     required this.onTap,
   });
 
   final String label;
   final String description;
   final IconData icon;
-  final Color color;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return Material(
-      color: C.surfaceLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: C.outlineVar),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        leading: DecoratedBox(
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(9),
-            child: Icon(icon, color: color),
-          ),
-        ),
-        title: Text(label, style: textTheme.titleMedium),
-        subtitle: Text(description, style: textTheme.bodyMedium),
-        trailing: const Icon(Icons.chevron_right, color: C.onSurfaceVar),
-      ),
+    return ListTile(
+      onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+      minLeadingWidth: 22,
+      leading: Icon(icon, color: C.primary, size: 21),
+      title: Text(label, style: textTheme.titleMedium),
+      subtitle: Text(description, style: textTheme.bodyMedium),
+      trailing:
+          const Icon(Icons.chevron_right, color: C.onSurfaceVar, size: 18),
     );
   }
 }
