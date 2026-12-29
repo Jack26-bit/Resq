@@ -16,7 +16,7 @@ class C {
 
   static const onSurface = Color(0xFFE8EDF6);
   static const onSurfaceVar = Color(0xFFB6C0CF);
-  static const outline = Color(0xFF5A667B);
+  static const outline = Color(0xFFB6C0CF);
   static const outlineVar = Color(0xFF2B3343);
 
   static const error = Color(0xFFFF6B6B);
@@ -75,11 +75,7 @@ ThemeData buildTheme() {
       fontWeight: FontWeight.w700,
       color: C.onSurface,
     ),
-    bodyLarge: kBody.copyWith(
-      fontSize: 16,
-      color: C.onSurface,
-      height: 1.5,
-    ),
+    bodyLarge: kBody.copyWith(fontSize: 16, color: C.onSurface, height: 1.5),
     bodyMedium: kBody.copyWith(
       fontSize: 14,
       color: C.onSurfaceVar,
