@@ -14,5 +14,8 @@ void main() {
 
     final saved = await PlatformSosQueue().readAll();
     expect(saved, {'test-report': jsonEncode(report)});
+    expect(await OfflineMeshService().pendingReportCount(), 1);
+    await PlatformSosQueue().remove('test-report');
+    expect(await OfflineMeshService().pendingReportCount(), 0);
   });
 }

@@ -38,6 +38,7 @@ void main() {
     initial.complete(null);
     await tester.pump();
     expect(find.text('Location unavailable'), findsOneWidget);
+    await tester.ensureVisible(find.text('Retry location'));
     await tester.tap(find.text('Retry location'));
     await tester.pump();
     await tester.pump();
