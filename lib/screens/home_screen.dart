@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../theme/colors.dart';
 import '../widgets/ui_kit.dart';
 
@@ -8,77 +9,81 @@ class HomeScreen extends StatelessWidget {
   final VoidCallback onOpenSos;
   final VoidCallback? onOpenMesh;
 
-  static const _tools = <({
-    String label,
-    String description,
-    IconData icon,
-    Color color,
-    String route,
-  })>[
-    (
-      label: 'Live map',
-      description: 'View the tactical map',
-      icon: Icons.map_outlined,
-      color: C.info,
-      route: '/map',
-    ),
-    (
-      label: 'Emergency card & SOS queue',
-      description: 'Save a trusted contact and check reports on this device',
-      icon: Icons.contact_emergency_outlined,
-      color: C.primary,
-      route: '/readiness',
-    ),
-    (
-      label: 'Offline mesh chat',
-      description: 'Open nearby peer communication',
-      icon: Icons.bluetooth_connected,
-      color: C.info,
-      route: '/mesh',
-    ),
-    (
-      label: 'Local incidents',
-      description: 'Find nearby alerts and shelters',
-      icon: Icons.location_on_outlined,
-      color: C.green,
-      route: '/local',
-    ),
-    (
-      label: 'Disaster mode',
-      description: 'Flood, earthquake and wildfire tools',
-      icon: Icons.warning_amber_rounded,
-      color: C.amber,
-      route: '/disaster',
-    ),
-    (
-      label: 'War mode',
-      description: 'Conflict response and resources',
-      icon: Icons.shield_outlined,
-      color: C.error,
-      route: '/war',
-    ),
-    (
-      label: 'Community',
-      description: 'Connect with volunteers',
-      icon: Icons.volunteer_activism_outlined,
-      color: C.primary,
-      route: '/community',
-    ),
-    (
-      label: 'Smart scan',
-      description: 'Open the damage assessment camera',
-      icon: Icons.document_scanner_outlined,
-      color: C.primary,
-      route: '/scan',
-    ),
-    (
-      label: 'Translate',
-      description: 'Open the translation tool',
-      icon: Icons.translate,
-      color: C.info,
-      route: '/translate',
-    ),
-  ];
+  static const _tools =
+      <
+        ({
+          String label,
+          String description,
+          IconData icon,
+          Color color,
+          String route,
+        })
+      >[
+        (
+          label: 'Live map',
+          description: 'View your stored reports; map tiles are optional',
+          icon: Icons.map_outlined,
+          color: C.info,
+          route: '/map',
+        ),
+        (
+          label: 'Emergency card & SOS queue',
+          description:
+              'Save a trusted contact and check reports on this device',
+          icon: Icons.contact_emergency_outlined,
+          color: C.primary,
+          route: '/readiness',
+        ),
+        (
+          label: 'Offline mesh chat',
+          description: 'Unavailable pending transport verification',
+          icon: Icons.bluetooth_connected,
+          color: C.info,
+          route: '/mesh',
+        ),
+        (
+          label: 'Local incidents',
+          description: 'Unavailable pending source verification',
+          icon: Icons.location_on_outlined,
+          color: C.green,
+          route: '/local',
+        ),
+        (
+          label: 'Disaster mode',
+          description: 'Unavailable pending source verification',
+          icon: Icons.warning_amber_rounded,
+          color: C.amber,
+          route: '/disaster',
+        ),
+        (
+          label: 'War mode',
+          description: 'Unavailable in this build',
+          icon: Icons.shield_outlined,
+          color: C.error,
+          route: '/war',
+        ),
+        (
+          label: 'Community',
+          description: 'Unavailable pending workflow verification',
+          icon: Icons.volunteer_activism_outlined,
+          color: C.primary,
+          route: '/community',
+        ),
+        (
+          label: 'Smart scan',
+          description: 'Unavailable pending privacy verification',
+          icon: Icons.document_scanner_outlined,
+          color: C.primary,
+          route: '/scan',
+        ),
+        (
+          label: 'Translate',
+          description: 'Open the translation tool',
+          icon: Icons.translate,
+          color: C.info,
+          route: '/translate',
+        ),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -104,8 +109,9 @@ class HomeScreen extends StatelessWidget {
                     const gap = 12.0;
                     final textScale =
                         MediaQuery.textScalerOf(context).scale(16) / 16;
-                    final columns =
-                        constraints.maxWidth >= 560 * textScale ? 2 : 1;
+                    final columns = constraints.maxWidth >= 560 * textScale
+                        ? 2
+                        : 1;
                     final width =
                         (constraints.maxWidth - gap * (columns - 1)) / columns;
 
@@ -123,7 +129,9 @@ class HomeScreen extends StatelessWidget {
                               color: tool.color,
                               onTap: tool.route == '/mesh' && onOpenMesh != null
                                   ? onOpenMesh!
-                                  : () => Navigator.of(context).pushNamed(tool.route),
+                                  : () =>
+                                        Navigator.of(context)
+                                            .pushNamed(tool.route),
                             ),
                           ),
                       ],

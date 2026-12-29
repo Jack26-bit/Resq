@@ -26,6 +26,7 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
   bool _busy = false;
   bool _queueBusy = true;
   int? _pending;
+  Map<String, int>? _states;
   String? _savedPhone;
   String? _cardError;
   String? _queueError;
@@ -115,13 +116,22 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
       if (retry) {
         await (widget.retrySync ?? OfflineMeshService().syncOfflineData)();
       }
-      final count = await (widget.pendingCount ??
-          OfflineMeshService().pendingReportCount)();
-      if (mounted) setState(() => _pending = count);
+      final states = widget.pendingCount == null
+          ? await OfflineMeshService().ownerReportStates()
+          : null;
+      final count = states == null
+          ? await widget.pendingCount!()
+          : (states['queued'] ?? 0);
+      if (mounted)
+        setState(() {
+          _pending = count;
+          _states = states;
+        });
     } catch (_) {
       if (mounted) {
         setState(() {
           _pending = null;
+          _states = null;
           _queueError = 'Queue status unavailable. Try again.';
         });
       }
@@ -185,8 +195,8 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty
-                              ? 'Enter a name'
-                              : null,
+                          ? 'Enter a name'
+                          : null,
                     ),
                     const SizedBox(height: 8),
                     TextFormField(
@@ -200,9 +210,9 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
                       ),
                       validator: (value) {
                         final normalized = (value ?? '').trim().replaceAll(
-                              RegExp(r'[ ()-]'),
-                              '',
-                            );
+                          RegExp(r'[ ()-]'),
+                          '',
+                        );
                         return RegExp(r'^\+?[0-9]{3,15}$').hasMatch(normalized)
                             ? null
                             : 'Enter a valid phone number';
@@ -243,10 +253,16 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
                 _queueBusy
                     ? 'Checking device queue…'
                     : _queueError ??
-                        (_pending == 0
-                            ? 'No reports in the local queue.'
-                            : '$_pending report(s) awaiting sync or attachment upload.'),
+                          (_pending == 0
+                              ? 'No reports in the local queue.'
+                              : '$_pending report(s) awaiting sync or attachment upload.'),
               ),
+            ),
+            if (_states != null)
+              for (final entry in _states!.entries)
+                Text('${entry.key}: ${entry.value}'),
+            const Text(
+              'Nearby receipt: not available. Cloud saved means storage only; not responder receipt.',
             ),
             const SizedBox(height: 8),
             const Text(
