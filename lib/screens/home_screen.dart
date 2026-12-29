@@ -7,17 +7,27 @@ import '../widgets/ui_kit.dart';
 import 'emergency_tools.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen(
-      {super.key,
-      required this.onOpenSos,
-      this.onOpenMesh,
-      this.localPreview = false,
-      this.pilot = false});
+  const HomeScreen({
+    super.key,
+    required this.onOpenSos,
+    this.onOpenMesh,
+    this.localPreview = false,
+  });
 
   final VoidCallback onOpenSos;
   final VoidCallback? onOpenMesh;
   final bool localPreview;
-  final bool pilot;
+
+  static const _previewDescriptions = {
+    '/map': 'Watch your saved reports in the local emulator',
+    '/mesh': 'Step through a simulated relay',
+    '/local': 'View a fictional incident',
+    '/disaster': 'View a sample broadcast and route',
+    '/war': 'View a fictional alert',
+    '/community': 'Try a sample volunteer workflow',
+    '/scan': 'View a sample recognition result',
+    '/translate': 'View a sample translation',
+  };
 
   static const _previewDescriptions = {
     '/map': 'Find your saved reports and their locations',
@@ -145,41 +155,38 @@ class HomeScreen extends StatelessWidget {
                   child: Text('Response tools', style: textTheme.titleLarge),
                 ),
                 const SizedBox(height: 12),
-                Card(
-                  margin: EdgeInsets.zero,
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      for (final tool in _tools)
-                        if ((!(localPreview || pilot) ||
-                                (tool.route != '/community' &&
-                                    tool.route != '/local')) &&
-                            (!pilot || tool.route != '/war')) ...[
-                          if (tool != _tools.first)
-                            const Divider(height: 1, indent: 14, endIndent: 14),
-                          _ToolTile(
-                            label: tool.label,
-                            description: switch (tool.route) {
-                              '/mesh'
-                                  when (localPreview || pilot) &&
-                                      androidDevice =>
-                                'Pair nearby phones for offline text and SOS alerts',
-                              '/scan'
-                                  when (localPreview || pilot) &&
-                                      androidDevice =>
-                                'Identify general objects in a photo on this device',
-                              '/disaster' when pilot =>
-                                'Read community safety updates and open SOS',
-                              _ => localPreview
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const gap = 12.0;
+                    final textScale =
+                        MediaQuery.textScalerOf(context).scale(16) / 16;
+                    final columns = constraints.maxWidth >= 560 * textScale
+                        ? 2
+                        : 1;
+                    final width =
+                        (constraints.maxWidth - gap * (columns - 1)) / columns;
+
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final tool in _tools)
+                          SizedBox(
+                            width: width,
+                            child: _ToolTile(
+                              label: tool.label,
+                              description: localPreview
                                   ? _previewDescriptions[tool.route] ??
-                                      tool.description
+                                        tool.description
                                   : tool.description,
-                            },
-                            icon: tool.icon,
-                            onTap: tool.route == '/mesh' && onOpenMesh != null
-                                ? onOpenMesh!
-                                : () =>
-                                    Navigator.of(context).pushNamed(tool.route),
+                              icon: tool.icon,
+                              color: tool.color,
+                              onTap: tool.route == '/mesh' && onOpenMesh != null
+                                  ? onOpenMesh!
+                                  : () => Navigator.of(
+                                      context,
+                                    ).pushNamed(tool.route),
+                            ),
                           ),
                         ],
                     ],

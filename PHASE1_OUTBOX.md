@@ -22,28 +22,6 @@ The SOS screen defaults to GPS omitted; explicit refresh and approximate opt-in,
 
 ## Android Phase 1 walkthrough (local demo, no real data)
 
-For the automated checks, start the isolated Firebase emulators with
-`firebase.phase1-test.json`. Run the browser data-path test with
-`flutter test --platform chrome --dart-define=RESQ_FIREBASE_TESTS=true test/firebase_web_smoke_test.dart`.
-For the Android integration test, route the test emulator's ports to the
-isolated Windows ports and run the Flutter test target:
-
-```powershell
-adb -s emulator-5554 reverse tcp:19099 tcp:29099
-adb -s emulator-5554 reverse tcp:18080 tcp:28080
-adb -s emulator-5554 reverse tcp:19199 tcp:29199
-flutter test integration_test/firebase_app_test.dart -d emulator-5554 --dart-define=RESQ_LOCAL_PREVIEW=true
-```
-
-The automated tests exercise Firestore SDK network toggling. The walkthrough
-below is the separate test for physical connectivity changes and process restart.
-
-Local verification passed on an Android API 35 emulator. The app created a
-fictional account and profile, queued an SOS while Firestore networking was
-disabled, and observed one server-confirmed report after reconnecting. The same
-test uploaded and retrieved a fixture image through the outbox and confirmed
-that a second account could access neither the report nor its attachment.
-
 Use the isolated Android debug APK documented in README and keep the existing
 preview's three emulators running. On the test emulator, create two fresh
 `phase1-<unique>-a@example.test` / `phase1-<unique>-b@example.test` accounts
@@ -69,3 +47,23 @@ session is restored before continuing. Do not clear app data.
   sign out B and restart to check the login screen. Record the device/OS,
   observed results, and any failures. Only mark device coverage when run on
   Android; the separate rule suite is not a native app test.
+
+## December 29 local Phase 1 review evidence
+
+- The Flutter 3.41.6 review snapshot excludes the concurrent design-only pass.
+  `flutter test --no-pub`: **10/10 passed**. `dart tool/verify_outbox.dart`:
+  **13/13 passed**.
+- Isolated Auth, Firestore and Storage emulators (Firebase CLI 14.22.0, Java 17):
+  **5/5 tests passed**, including the same report ID written twice and exactly one
+  owner-query record; a second account was denied reads, queries and updates.
+  The tested rules, fixture script and emulator configuration match this review.
+  This is server/rule evidence, not an actual Android restart.
+- The original mobile web preview and its emulator ports remained reachable;
+  HTTP 200 for /mobile after isolated tests shut down. No production services,
+  billing, deployments or real emergency records were used.
+- An Android 35 Google APIs x86_64 image and dedicated Pixel 6 test AVD were
+  installed. The emulator was stopped during boot when free host RAM fell
+  below 0.5 GB. The initial Android build encountered Kotlin incremental-cache
+  errors across the D: checkout and C: pub cache; an isolated same-drive build
+  is being checked. Native APK and the actual offline/restart/reconnect UI flow
+  are **not yet verified**. No Android delivery or release claim.

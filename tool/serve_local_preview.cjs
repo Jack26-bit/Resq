@@ -1,12 +1,9 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createPreviewAi } = require('./preview_ai.cjs');
-const { handleNearbyPlaces } = require('./preview_places.cjs');
 
 const root = path.resolve(__dirname, '../build/web');
 const port = 8082;
-const handleAi = createPreviewAi();
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -53,26 +50,14 @@ http.createServer((request, response) => {
     response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
     response.end(request.method === 'HEAD' ? undefined : body);
   };
-  let pathname;
-  let url;
-  try {
-    url = new URL(request.url, 'http://localhost');
-    pathname = decodeURIComponent(url.pathname);
-  } catch {
-    return send(400, 'text/plain', 'Invalid URL');
-  }
-  if (pathname.startsWith('/api/ai/')) {
-    void handleAi(request, response, pathname).catch(() => {
-      if (!response.headersSent) send(500, 'application/json', '{"error":"AI preview is unavailable."}');
-    });
-    return;
-  }
-  if (pathname === '/api/places') {
-    void handleNearbyPlaces(request, response, url);
-    return;
-  }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return send(405, 'text/plain', 'Method not allowed');
+  }
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  } catch {
+    return send(400, 'text/plain', 'Invalid URL');
   }
   if (pathname === '/mobile' || pathname === '/mobile/') {
     return send(200, contentTypes['.html'], mobileFrame);

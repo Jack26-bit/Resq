@@ -1,11 +1,8 @@
 # ResQ — Neighborhood Community and Emergency Readiness
 
-ResQ supports neighborhood coordination and emergency preparedness drills. The local preview stores test accounts, SOS reports, and community posts in Firebase emulators. The Android preview includes nearby text and SOS alerts with optional relay, plus on-device photo labeling. The browser preview uses sample scenarios for those device features. Call local emergency services for urgent help.
+ResQ is a portfolio prototype for fictional training exercises. Do not rely on it in a real emergency. The local preview stores test accounts and SOS reports in Firebase emulators. Mesh relay, broadcasts, community offers and provider tools use sample scenarios.
 
 ## Local mobile preview
-
-For a signed APK that connects to your own Firebase project, follow the
-[Android pilot setup and OpenAI secret instructions](PILOT_SETUP.md).
 
 From the repository root, start the Firebase emulators. The example below uses Firebase CLI 14 with Java 17. Firebase CLI 15 requires Java 21.
 
@@ -23,35 +20,7 @@ node tool/serve_local_preview.cjs
 
 Open [the phone-sized preview](http://localhost:8082/mobile) or [the full web app](http://localhost:8082/). Select **Open as demo guest** or create a test account using an `@example.test` address. Use fictional text and media in the SOS form. The Firebase data lives in the running emulator session.
 
-The [refinement and release checklist](REFINEMENT.md) covers the emergency Home,
-responder authorization and two-phone testing. See the [privacy notice draft](PRIVACY_DRAFT.md)
-for current data behavior and operator decisions.
-
-### Echo text chat
-
-Open the **AI** tab for Echo. In this workspace, the local model runs on the preview computer and answers follow-up questions. Echo labels generated replies **Local AI** and uses built-in **Local guidance** when the model cannot respond.
-
-To restart the configured local model, run this in a terminal from the repository root.
-
-```powershell
-& 'build/echo-model/runtime/llama-server.exe' -m 'build/echo-model/qwen2.5-1.5b-instruct-q4_k_m.gguf' --host 127.0.0.1 --port 8086 --alias echo-local --ctx-size 8192 --parallel 1 --threads 4 --n-gpu-layers 0 --no-webui --cache-ram 0 --log-disable
-```
-
-In the terminal that starts the preview server, set `$env:RESQ_LOCAL_AI_MODEL = 'echo-local'` before running `node tool/serve_local_preview.cjs`. The generated `build/echo-model` directory contains the Windows x64 CPU release of [llama.cpp b8918](https://github.com/ggml-org/llama.cpp/releases/tag/b8918) and the [Qwen2.5 1.5B Instruct Q4_K_M weights](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF).
-
-For OpenAI replies, set `OPENAI_API_KEY` in the server environment before launch. `OPENAI_MODEL` can override the default `gpt-5.4-mini`. Turn on **Use OpenAI** in Echo to send fictional prompts to OpenAI. The preview server calls the Responses API and keeps the key out of the app.
-
-For the Android debug preview, forward the chat server with `adb reverse tcp:8082 tcp:8082` while the local preview server is running.
-
-### Neighborhood community
-
-From the dashboard, open **Community**. Banjara Layout, Bengaluru is the starter feed. Select **Change neighborhood** to save another feed to your account. Use **New post** for an everyday update, neighborhood highlight, help request, or safety update. **Join** saves your volunteer membership for the selected neighborhood. A second signed-in demo account can select **I can help** on a request and withdraw its offer later. The author sees the offer count and can close a request. The safety view shows community posts alongside a shortcut to the SOS form. Community posts are visible to signed-in demo accounts that open the neighborhood.
-
-**Nearby places** shows OpenStreetMap shops, groceries, clothing stores, pharmacies, food, and services near Banjara Layout by default. Select **Use my location** to search around a rounded GPS position. Positions are used for map search and aren’t written to Firestore. Map listings and neighbor safety updates may be incomplete or outdated.
-
-The local preview uses Firebase Auth for sign-in and Firestore rules for ownership. Firestore stores the neighborhood feed, offers, and memberships. A change to the sign-in provider would also require reviewing how client accounts are authorized by Firestore.
-
-### Android local debug preview
+### Android local debug preview (Phase 1 only)
 
 Keep the above local Firebase emulator processes running. Do not use real
 accounts or emergency data. The native preview is a separate debug application
@@ -86,8 +55,8 @@ evidence.
 | Authentication | Emulator email/password signup, sign-in, sign-out and account restoration. The UI creates a private profile. | Phone verification and managed user, responder and admin roles. |
 | Firestore | Owner-scoped SOS outbox and report snapshots. Tests cover profile access and allowed responder status transitions. | Live collection review, index deployment, and end-to-end reconnect tests on devices. |
 | Storage | SOS attachment path is wired to the emulator. Tests cover upload, retrieval, file-type restrictions and cross-account access. | Upload progress, interrupted upload recovery and a deletion policy. |
-| Providers and automation | Echo text chat with a local model, built-in guidance, and a server-side OpenAI connection. Voice, smart scan, and broadcasts use sample scenarios. | Live OpenAI verification, credential restrictions, FCM, cleanup and backend logging. |
-| App integration | Neighborhood updates, volunteer memberships, community offers, safety feed, nearby places, SOS, readiness, and opt-in nearby alert relay. | Three-phone radio validation and shared official broadcast records. |
+| Providers and automation | Sample screens for AI, voice, smart scan and broadcasts. | Provider backend, credential restrictions, FCM, cleanup and backend logging. |
+| App integration | Dashboard, SOS form, reports, readiness, plus fictional mesh, community and incident workflows. | Real peer relay, shared community/broadcast records and two-device validation. |
 | Release | Flutter web build, 10 Flutter tests, 13 outbox checks and four emulator tests passed locally. | Android APK, release signing, and Android device and permission testing. |
 
 🌍 **Overview**

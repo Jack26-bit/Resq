@@ -1,5 +1,4 @@
 import java.util.Base64
-import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -22,18 +21,6 @@ val localPreviewBuild = project.findProperty("dart-defines")?.toString()
 if (!localPreviewBuild) {
     apply(plugin = "com.google.gms.google-services")
 }
-
-val releaseApplicationId = providers.gradleProperty("resqApplicationId").orNull
-val signingProperties = Properties()
-val signingFile = rootProject.file("key.properties")
-if (signingFile.isFile) signingFile.inputStream().use { signingProperties.load(it) }
-val uploadKeyFile = signingProperties.getProperty("storeFile")
-    ?.takeIf { it.isNotBlank() }
-    ?.let { rootProject.file(it) }
-val uploadSigningReady = uploadKeyFile?.isFile == true &&
-    listOf("storePassword", "keyAlias", "keyPassword").all {
-        !signingProperties.getProperty(it).isNullOrBlank()
-    }
 
 android {
     namespace = "com.example.resqnet_ai"
@@ -96,6 +83,12 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
         check(uploadSigningReady) {
             "Configure a private Android upload key in android/key.properties."
         }
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        if (localPreviewBuild && variant.buildType != "debug") variant.enable = false
     }
 }
 
