@@ -2,14 +2,30 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /sos_media/{uid}/{report}/{attachment} {
-      function owner() {
-        return request.auth != null && request.auth.uid == uid;
+      function signedIn() {
+        return request.auth != null &&
+          (request.auth.token.get('pilot', false) == true ||
+            request.auth.token.get('aud', '') == 'demo-resq-local');
       }
 
-      allow get: if owner() || (request.auth != null && request.auth.token.responder == true);
+      function owner() {
+        return signedIn() && request.auth.uid == uid;
+      }
+
+      function reportData() {
+        return firestore.get(/databases/(default)/documents/sos_reports/$(report)).data;
+      }
+
+      allow get: if owner() ||
+        (signedIn() && request.auth.token.get('responder', false) == true &&
+          reportData().ownerUid == uid);
       allow create, update: if owner()
+        && attachment.matches('0|[1-9][0-9]{0,2}')
         && request.resource.size <= 20 * 1024 * 1024
-        && request.resource.contentType.matches('(image|video)/.*');
+        && request.resource.size > 0
+        && request.resource.contentType.matches('image/(jpeg|png|heic|heif|webp|gif)|video/(mp4|quicktime|webm|3gpp)')
+        && reportData().ownerUid == uid
+        && int(attachment) < reportData().get('expectedAttachments', 1000);
     }
   }
 }

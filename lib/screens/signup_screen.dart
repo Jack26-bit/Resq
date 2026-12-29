@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:permission_handler/permission_handler.dart';
-import '../core/platform/bluetooth_mesh_support.dart';
+
 import '../theme/colors.dart';
 import '../widgets/ui_kit.dart';
 
@@ -36,30 +35,12 @@ class _SignupScreenState extends State<SignupScreen> {
     }
   }
 
-  Future<void> _requestPermissions() async {
-    final permissions = <Permission>[
-      Permission.location,
-      Permission.camera,
-      Permission.microphone,
-      Permission.storage,
-      Permission.notification,
-    ];
-
-    if (supportsBluetoothMesh) {
-      permissions.addAll([
-        Permission.bluetooth,
-        Permission.bluetoothScan,
-        Permission.bluetoothAdvertise,
-        Permission.bluetoothConnect,
-        Permission.nearbyWifiDevices,
-      ]);
-    }
-
-    // Only request runtime permissions on Android/iOS — avoid calling
-    // Permission.* on web where many permissions (like storage) are unsupported.
-    if (isWebSupportedPermission()) {
-      await permissions.request();
-    }
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _loc.dispose();
+    super.dispose();
   }
 
   Future<void> _handleSignUp() async {
@@ -70,7 +51,8 @@ class _SignupScreenState extends State<SignupScreen> {
     if (name.isEmpty || phone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Please fill in your name and phone number.')),
+          content: Text('Please fill in your name and phone number.'),
+        ),
       );
       return;
     }
@@ -99,16 +81,16 @@ class _SignupScreenState extends State<SignupScreen> {
       await prefs.setString('user_phone', phone);
       await prefs.setString('user_location', loc);
 
-      await _requestPermissions();
-
       if (mounted) {
         Navigator.of(context).pushReplacementNamed('/home');
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error saving profile: $e'),
+            content: Text(
+              'Could not save the device profile. Check connection and try again.',
+            ),
             backgroundColor: C.error,
           ),
         );
@@ -162,52 +144,38 @@ class _SignupScreenState extends State<SignupScreen> {
           ),
         ),
       ),
-      // Floating SOS
-      floatingActionButton: GestureDetector(
-        onTap: () => Navigator.of(context).pushNamed('/sos'),
-        child: Container(
-          width: 72,
-          height: 72,
-          decoration: BoxDecoration(
-            color: C.errorContainer,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                  color: C.error.withOpacity(0.3),
-                  blurRadius: 24,
-                  spreadRadius: 4)
-            ],
-          ),
-          child: const Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.sos, color: C.error, size: 28),
-              Text('SOS',
-                  style: TextStyle(
-                      fontFamily: 'SpaceGrotesk',
-                      fontSize: 9,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1,
-                      color: C.error)),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
   Widget _buildHero(BuildContext context, {required bool isWide}) {
     return Column(
-      crossAxisAlignment:
-          isWide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      crossAxisAlignment: isWide
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       children: [
         const SizedBox(height: 12),
         ColorFiltered(
           colorFilter: const ColorFilter.matrix(<double>[
-            -1, 0, 0, 0, 255,
-            0, -1, 0, 0, 255,
-            0, 0, -1, 0, 255,
-            0, 0, 0, 1, 0,
+            -1,
+            0,
+            0,
+            0,
+            255,
+            0,
+            -1,
+            0,
+            0,
+            255,
+            0,
+            0,
+            -1,
+            0,
+            255,
+            0,
+            0,
+            0,
+            1,
+            0,
           ]),
           child: Image.asset(
             'assets/images/echo_logo.png',
@@ -217,20 +185,17 @@ class _SignupScreenState extends State<SignupScreen> {
         ),
         const SizedBox(height: 16),
         Text(
-          'REAL-TIME DISASTER RESPONSE NETWORK',
+          'EXPERIMENTAL REPORTING PROFILE',
           textAlign: isWide ? TextAlign.left : TextAlign.center,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                letterSpacing: 3,
-                color: C.onSurfaceVar,
-              ),
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(letterSpacing: 3, color: C.onSurfaceVar),
         ),
         const SizedBox(height: 20),
         Text(
-          'Create a secure local profile to unlock mesh sync, SOS broadcast, and AI guidance.',
+          'Create a device profile to review experimental reports. This is not an emergency dispatch or verified identity service.',
           textAlign: isWide ? TextAlign.left : TextAlign.center,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: C.onSurfaceVar,
-              ),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: C.onSurfaceVar),
         ),
         const SizedBox(height: 24),
         Wrap(
@@ -238,9 +203,9 @@ class _SignupScreenState extends State<SignupScreen> {
           runSpacing: 12,
           alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
           children: [
-            _capabilityChip(Icons.hub, 'Mesh sync ready'),
-            _capabilityChip(Icons.sos, 'Priority alerts'),
-            _capabilityChip(Icons.lock, 'Device-bound access'),
+            _capabilityChip(Icons.hub, 'Mesh not verified'),
+            _capabilityChip(Icons.sos, 'Experimental reports'),
+            _capabilityChip(Icons.lock, 'Anonymous device session'),
           ],
         ),
       ],
@@ -255,14 +220,12 @@ class _SignupScreenState extends State<SignupScreen> {
         children: [
           Text(
             'Initialize access',
-            style: Theme.of(context)
-                .textTheme
-                .titleLarge
+            style: Theme.of(context).textTheme.titleLarge
                 ?.copyWith(color: C.onSurface),
           ),
           const SizedBox(height: 6),
           Text(
-            'Set up your identity to join the live response grid.',
+            'Create an anonymous device profile. The phone number is not verified by OTP. This does not establish responder access.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: 24),
@@ -291,7 +254,11 @@ class _SignupScreenState extends State<SignupScreen> {
             hint: 'City or pincode (e.g. 560016)',
             keyboardType: TextInputType.text,
             textInputAction: TextInputAction.done,
-            suffixIcon: const Icon(Icons.my_location, color: C.primary, size: 20),
+            suffixIcon: const Icon(
+              Icons.my_location,
+              color: C.primary,
+              size: 20,
+            ),
             onSubmitted: (_) {
               if (!_loading) {
                 _handleSignUp();
@@ -300,7 +267,7 @@ class _SignupScreenState extends State<SignupScreen> {
           ),
           const SizedBox(height: 24),
           ResqPrimaryButton(
-            label: 'SIGN UP',
+            label: 'CREATE DEVICE PROFILE',
             isLoading: _loading,
             onPressed: _loading ? null : _handleSignUp,
           ),
@@ -308,7 +275,7 @@ class _SignupScreenState extends State<SignupScreen> {
           Center(
             child: TextButton(
               onPressed: () => Navigator.of(context).pushNamed('/login'),
-              child: const Text('Already part of the network? Log in'),
+              child: const Text('Restore session on this device'),
             ),
           ),
         ],
@@ -325,25 +292,23 @@ class _SignupScreenState extends State<SignupScreen> {
             Container(
               width: 8,
               height: 8,
-              decoration:
-                  const BoxDecoration(shape: BoxShape.circle, color: C.primary),
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: C.primary,
+              ),
             ),
             const SizedBox(width: 8),
             Text(
-              'SYSTEM LIVE',
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: C.outline,
-                    letterSpacing: 2,
-                  ),
+              'EXPERIMENTAL',
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: C.outline, letterSpacing: 2),
             ),
           ],
         ),
         Text(
-          'v2.4.0 tactical',
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: C.outline,
-                letterSpacing: 2,
-              ),
+          'Device profile',
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: C.outline, letterSpacing: 2),
         ),
       ],
     );

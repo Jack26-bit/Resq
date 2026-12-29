@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import '../theme/colors.dart';
 import '../widgets/ui_kit.dart';
 
@@ -15,6 +16,12 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _phone = TextEditingController();
   bool _loading = false;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    super.dispose();
+  }
 
   Future<void> _handleLogin() async {
     final phone = _phone.text.trim();
@@ -32,10 +39,9 @@ class _LoginScreenState extends State<LoginScreen> {
       if (uid != null &&
           uid == prefs.getString('user_uid') &&
           phone == prefs.getString('user_phone')) {
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(uid)
-            .update({'lastSeen': FieldValue.serverTimestamp()});
+        await FirebaseFirestore.instance.collection('users').doc(uid).update({
+          'lastSeen': FieldValue.serverTimestamp(),
+        });
         if (mounted) Navigator.of(context).pushReplacementNamed('/home');
         return;
       }
@@ -43,15 +49,20 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('No matching profile on this device. Please sign up.'),
+            content: Text(
+              'No matching profile on this device. Please sign up.',
+            ),
             backgroundColor: C.error,
           ),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Login failed: $e'), backgroundColor: C.error),
+          SnackBar(
+            content: Text('Could not restore the device session.'),
+            backgroundColor: C.error,
+          ),
         );
       }
     } finally {
@@ -79,10 +90,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                     Text(
                       'WELCOME BACK',
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: C.onSurfaceVar,
-                            letterSpacing: 2.4,
-                          ),
+                      style: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(color: C.onSurfaceVar, letterSpacing: 2.4),
                     ),
                     const SizedBox(height: 24),
                     ResqCard(
@@ -95,7 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Use your device-linked phone number to reconnect.',
+                            'Restore the existing anonymous session on this device. The local number match is not verified phone authentication.',
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
                           const SizedBox(height: 24),
@@ -114,7 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 20),
                           ResqPrimaryButton(
-                            label: 'LOG IN',
+                            label: 'RESTORE DEVICE SESSION',
                             isLoading: _loading,
                             onPressed: _loading ? null : _handleLogin,
                           ),
@@ -122,8 +131,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           Align(
                             alignment: Alignment.center,
                             child: TextButton(
-                              onPressed: () => Navigator.of(context).pushReplacementNamed('/'),
-                              child: const Text('Create new account'),
+                              onPressed: () =>
+                                  Navigator.of(context)
+                                      .pushReplacementNamed('/'),
+                              child: const Text('Create device profile'),
                             ),
                           ),
                         ],

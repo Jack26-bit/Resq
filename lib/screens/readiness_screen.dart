@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/offline_mesh_service.dart';
+import '../services/sos_outbox.dart';
 
 /// A deliberately local emergency contact card, with no automatic messaging.
 class ReadinessScreen extends StatefulWidget {
@@ -26,6 +28,9 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
   bool _busy = false;
   bool _queueBusy = true;
   int? _pending;
+  Map<String, int>? _states;
+  List<SosOutbox> _reports = [];
+  String? _queueOwner;
   String? _savedPhone;
   String? _cardError;
   String? _queueError;
@@ -33,15 +38,27 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.pendingCount == null) {
+      OfflineMeshService().activeReport.addListener(_onUploadChanged);
+    }
     _load();
     _refresh();
   }
 
   @override
   void dispose() {
+    if (widget.pendingCount == null) {
+      OfflineMeshService().activeReport.removeListener(_onUploadChanged);
+    }
     _name.dispose();
     _phone.dispose();
     super.dispose();
+  }
+
+  void _onUploadChanged() {
+    if (OfflineMeshService().activeReport.value == null && !_queueBusy) {
+      _refresh();
+    }
   }
 
   Future<void> _load() async {
@@ -112,16 +129,34 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
       _queueError = null;
     });
     try {
+      final uid = widget.pendingCount == null
+          ? FirebaseAuth.instance.currentUser?.uid
+          : null;
       if (retry) {
         await (widget.retrySync ?? OfflineMeshService().syncOfflineData)();
       }
-      final count = await (widget.pendingCount ??
-          OfflineMeshService().pendingReportCount)();
-      if (mounted) setState(() => _pending = count);
+      final states = widget.pendingCount == null
+          ? await OfflineMeshService().ownerReportStates()
+          : null;
+      final count = states == null
+          ? await widget.pendingCount!()
+          : (states['queued'] ?? 0);
+      final reports = uid == null
+          ? <SosOutbox>[]
+          : await OfflineMeshService().ownerReports(uid);
+      if (mounted)
+        setState(() {
+          _pending = count;
+          _states = states;
+          _reports = reports;
+          _queueOwner = uid;
+        });
     } catch (_) {
       if (mounted) {
         setState(() {
           _pending = null;
+          _states = null;
+          _reports = [];
           _queueError = 'Queue status unavailable. Try again.';
         });
       }
@@ -248,6 +283,12 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
                             : '$_pending report(s) awaiting sync or attachment upload.'),
               ),
             ),
+            if (_states != null)
+              for (final entry in _states!.entries)
+                Text('${entry.key}: ${entry.value}'),
+            const Text(
+              'Nearby receipt: not available. Cloud saved means storage only; not responder receipt.',
+            ),
             const SizedBox(height: 8),
             const Text(
               'A report leaving the queue does not confirm a responder received it or that help is coming. Retry happens while the app is open. Call official emergency services directly whenever possible.',
@@ -261,6 +302,31 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
               onPressed: _queueBusy ? null : () => _refresh(retry: true),
               child: const Text('Retry sync and check queue'),
             ),
+            if (widget.pendingCount == null)
+              StreamBuilder<User?>(
+                stream: FirebaseAuth.instance.authStateChanges(),
+                builder: (context, auth) {
+                  if (_queueOwner == null || auth.data?.uid != _queueOwner) {
+                    return const SizedBox.shrink();
+                  }
+                  return ValueListenableBuilder<String?>(
+                    valueListenable: OfflineMeshService().activeReport,
+                    builder: (context, active, _) {
+                      return Column(children: [
+                        for (final report in _reports)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(report.deviceStatus(
+                              DateTime.now().toUtc(),
+                              uploading: active == report.id,
+                            )),
+                            subtitle: Text('Report ID: ${report.id}'),
+                          ),
+                      ]);
+                    },
+                  );
+                },
+              ),
           ],
         ),
       ),
