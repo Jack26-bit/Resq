@@ -61,6 +61,16 @@ class OfflineMeshService {
     await _platformQueue.save(id, payload);
   }
 
+  /// The count of reports still held on this device, including retrying media.
+  /// An empty queue is not evidence that a responder has received an SOS.
+  Future<int> pendingReportCount() async {
+    if (supportsBluetoothMesh) {
+      final rows = await (await _db).rawQuery('SELECT COUNT(*) FROM sos_queue');
+      return Sqflite.firstIntValue(rows) ?? 0;
+    }
+    return (await _platformQueue.readAll()).length;
+  }
+
   Future<void> broadcastSos(Map<String, dynamic> data) async {
     if (!supportsBluetoothMesh) return;
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(data)));
