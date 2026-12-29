@@ -2,7 +2,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null &&
+        (request.auth.token.get('pilot', false) == true ||
+          request.auth.token.get('aud', '') == 'demo-resq-local');
     }
 
     function responder() {
@@ -24,8 +26,16 @@ service cloud.firestore {
     match /sos_reports/{report} {
       allow read: if responder() || isOwner(resource.data.get('ownerUid', ''));
       allow create: if isOwner(request.resource.data.ownerUid)
+        && request.resource.data.keys().hasOnly([
+          'ownerUid', 'timestamp', 'status', 'description', 'criticality',
+          'location', 'expectedAttachments', 'ml_scan_data'
+        ])
+        && request.resource.data.get('ml_scan_data', null) == null
         && request.resource.data.timestamp is timestamp
         && request.resource.data.status == 'PENDING_RESPONSE'
+        && (!request.resource.data.keys().hasAny(['expectedAttachments'])
+          || (request.resource.data.expectedAttachments is int
+            && request.resource.data.expectedAttachments >= 0))
         && request.resource.data.description is string
         && request.resource.data.description.size() <= 4096
         && request.resource.data.criticality in ['Medical', 'Fire', 'Structural', 'Trapped']
@@ -40,10 +50,114 @@ service cloud.firestore {
           && (request.resource.data == resource.data
             || (request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['media_attachments'])
-              && request.resource.data.media_attachments is list)))
+              && request.resource.data.media_attachments is list
+              && request.resource.data.media_attachments.size() ==
+                resource.data.get('expectedAttachments',
+                  request.resource.data.media_attachments.size()))))
         || (responder() && request.resource.data.diff(resource.data)
           .affectedKeys().hasOnly(['status'])
           && request.resource.data.status in ['PENDING_RESPONSE', 'RESPONDING', 'RESOLVED']);
+    }
+
+    // Separate from historic report documents, which allowed arbitrary
+    // extra fields on owner creation. Only trusted accounts write receipts.
+    match /sos_receipts/{report} {
+      function parentReport() {
+        return get(/databases/$(database)/documents/sos_reports/$(report));
+      }
+      allow get: if responder() || isOwner(parentReport().data.ownerUid);
+      allow create: if responder()
+        && exists(/databases/$(database)/documents/sos_reports/$(report))
+        && request.resource.data.keys().hasOnly(['seenAt', 'seenBy'])
+        && request.resource.data.seenAt == request.time
+        && request.resource.data.seenBy == request.auth.uid;
+      allow update: if responder()
+        && exists(/databases/$(database)/documents/sos_reports/$(report))
+        && !resource.data.keys().hasAny(['acknowledgedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['acknowledgedAt', 'acknowledgedBy'])
+        && request.resource.data.acknowledgedAt == request.time
+        && request.resource.data.acknowledgedBy == request.auth.uid;
+    }
+
+    match /account_deletion_requests/{uid} {
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['requestedAt', 'status'])
+        && request.resource.data.requestedAt == request.time
+        && request.resource.data.status == 'requested';
+    }
+
+    function communityPostCreate() {
+      return isOwner(request.resource.data.ownerUid)
+        && request.resource.data.keys().hasOnly(['ownerUid', 'title', 'details', 'createdAt', 'status', 'kind'])
+        && request.resource.data.get('kind', 'request') in ['request', 'update', 'highlight', 'safety']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 3
+        && request.resource.data.title.size() <= 80
+        && request.resource.data.details is string
+        && request.resource.data.details.size() >= 10
+        && request.resource.data.details.size() <= 500
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status == 'open';
+    }
+
+    function communityPostClose() {
+      return isOwner(resource.data.ownerUid)
+        && resource.data.get('kind', 'request') == 'request'
+        && resource.data.status == 'open'
+        && request.resource.data.status == 'closed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+    }
+
+    function communityOfferCreate(volunteerUid, post) {
+      return isOwner(volunteerUid) && post.ownerUid != volunteerUid
+        && post.get('kind', 'request') == 'request' && post.status == 'open'
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.createdAt == request.time;
+    }
+
+    match /community_requests/{requestId} {
+      allow read: if signedIn();
+      allow create: if communityPostCreate();
+      allow update: if communityPostClose();
+
+      match /offers/{volunteerUid} {
+        function parentRequest() {
+          return get(/databases/$(database)/documents/community_requests/$(requestId)).data;
+        }
+
+        allow get: if isOwner(volunteerUid) || isOwner(parentRequest().ownerUid);
+        allow list: if isOwner(parentRequest().ownerUid);
+        allow create: if communityOfferCreate(volunteerUid, parentRequest());
+        allow delete: if isOwner(volunteerUid);
+      }
+    }
+
+    match /neighborhoods/{area} {
+      match /volunteers/{uid} {
+        allow get, delete: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['joinedAt'])
+          && request.resource.data.joinedAt == request.time;
+      }
+
+      match /community_requests/{requestId} {
+        allow read: if signedIn();
+        allow create: if communityPostCreate();
+        allow update: if communityPostClose();
+
+        match /offers/{volunteerUid} {
+          function parentRequest() {
+            return get(/databases/$(database)/documents/neighborhoods/$(area)/community_requests/$(requestId)).data;
+          }
+
+          allow get: if isOwner(volunteerUid) || isOwner(parentRequest().ownerUid);
+          allow list: if isOwner(parentRequest().ownerUid);
+          allow create: if communityOfferCreate(volunteerUid, parentRequest());
+          allow delete: if isOwner(volunteerUid);
+        }
+      }
     }
 
     match /{collection}/{doc} {
