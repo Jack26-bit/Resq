@@ -1,6 +1,37 @@
 # ResQ — Neighborhood Community and Emergency Readiness
 
-ResQ is a portfolio prototype for fictional training exercises. Do not rely on it in a real emergency. The local preview stores test accounts and SOS reports in Firebase emulators. Mesh relay, broadcasts, community offers and provider tools use sample scenarios.
+ResQ includes an offline Android toolkit and a local workspace for fictional
+drills. The workspace stores test accounts and SOS reports in Firebase
+emulators. It does not contact an emergency response team.
+
+## Install the local Android APK
+
+The [ResQ APK](build/delivery/ResQ.apk) is the locally built package. The preview
+server also offers a [browser download](http://localhost:8082/download/ResQ.apk).
+Transfer
+it to an Android phone, open it from Files, and allow installs from that source
+if Android prompts. It opens directly to the device tools without an account.
+Use the sun or moon icon in the title bar to change the saved appearance.
+
+The device home includes the India 112 dialer, a trusted contact card, sharing,
+preparedness, practice, nearby chat, and on-device ML Kit photo labels.
+Nearby chat and optional relay are experimental. Validate pairing and delivery
+on multiple phones before use. Smart Scan suggests generic labels and does not
+assess hazards. The package is a debug-signed local build.
+
+To rebuild this package:
+
+```powershell
+flutter build apk --debug --no-pub --dart-define=RESQ_LOCAL_PREVIEW=true --dart-define=RESQ_DEVICE_PACKAGE=true
+```
+
+To use **Connect to local workspace** on the phone, start the emulators and
+the Node server below. Connect the authorized phone by USB and reverse the
+workspace ports with `adb reverse tcp:19099 tcp:19099` (Auth),
+`adb reverse tcp:18080 tcp:18080` (Firestore), `adb reverse tcp:19199 tcp:19199`
+(Storage), and `adb reverse tcp:8082 tcp:8082` (Echo/preview service).
+Community, test SOS sync, the responder inbox, and Echo use the workspace.
+The offline home remains usable if the USB connection is removed.
 
 ## Local mobile preview
 
@@ -15,10 +46,18 @@ In a second terminal, build and serve the preview.
 ```powershell
 flutter pub get
 flutter build web --dart-define=RESQ_LOCAL_PREVIEW=true --no-web-resources-cdn
-node tool/serve_local_preview.cjs
+node --env-file-if-exists=.env tool/serve_local_preview.cjs
 ```
 
 Open [the phone-sized preview](http://localhost:8082/mobile) or [the full web app](http://localhost:8082/). Select **Open as demo guest** or create a test account using an `@example.test` address. Use fictional text and media in the SOS form. The Firebase data lives in the running emulator session.
+
+### Enable OpenAI for local Echo
+
+On the computer running the workspace, create an ignored `.env` file at the
+repository root. Put one line in it, `OPENAI_API_KEY=your_key_here`. Restart
+the Node command above and reopen Echo. Use the OpenAI option when it appears.
+The key stays in the server process. Built-in guidance remains available with
+the workspace running when no model or key is configured.
 
 ### Android local debug preview (Phase 1 only)
 

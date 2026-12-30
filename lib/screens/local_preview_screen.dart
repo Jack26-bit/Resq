@@ -1,11 +1,19 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../theme/appearance.dart';
+import 'demo_screen.dart';
+import 'emergency_tools.dart';
+import 'nearby_chat_screen.dart';
 
 class LocalPreviewAccount extends StatefulWidget {
-  const LocalPreviewAccount({super.key, required this.child});
+  const LocalPreviewAccount(
+      {super.key, required this.child, this.pilot = false});
 
   final Widget child;
+  final bool pilot;
 
   @override
   State<LocalPreviewAccount> createState() => _LocalPreviewAccountState();
@@ -17,7 +25,11 @@ class _LocalPreviewAccountState extends State<LocalPreviewAccount> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _auth = FirebaseAuth.instance;
-  late final _session = _auth.authStateChanges();
+  late final _session = _auth.idTokenChanges().asyncMap((user) async {
+    if (!widget.pilot || user == null) return (user: user, allowed: true);
+    final token = await user.getIdTokenResult();
+    return (user: user, allowed: token.claims?['pilot'] == true);
+  });
   bool _busy = false;
   String? _error;
 
@@ -33,10 +45,13 @@ class _LocalPreviewAccountState extends State<LocalPreviewAccount> {
     final email = _email.text.trim();
     final password = _password.text;
     if (action != _AccountAction.guest &&
-        (!email.toLowerCase().endsWith('@example.test') ||
-            password.length < 6)) {
-      setState(() => _error =
-          'Use an @example.test email and a test password of at least six characters.');
+        (password.length < 6 ||
+            (widget.pilot
+                ? !email.contains('@')
+                : !email.toLowerCase().endsWith('@example.test')))) {
+      setState(() => _error = widget.pilot
+          ? 'Enter your invited email and password.'
+          : 'Use an @example.test email and a test password of at least six characters.');
       return;
     }
     setState(() {
@@ -44,37 +59,62 @@ class _LocalPreviewAccountState extends State<LocalPreviewAccount> {
       _error = null;
     });
     try {
-      final credential = await switch (action) {
+      final credential = await (switch (action) {
         _AccountAction.guest => _auth.signInAnonymously(),
         _AccountAction.signIn =>
           _auth.signInWithEmailAndPassword(email: email, password: password),
         _AccountAction.create => _auth.createUserWithEmailAndPassword(
             email: email, password: password),
-      };
+      })
+          .timeout(const Duration(seconds: 10));
       final user = credential.user!;
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'uid': user.uid,
-        'name': user.isAnonymous ? 'Demo guest' : email.split('@').first,
-        'lastSeen': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      if (!widget.pilot) unawaited(_saveProfile(user, email));
     } on FirebaseAuthException catch (error) {
-      _error = 'Local sign-in failed (${error.code}).';
-    } catch (_) {
-      await _auth.signOut();
+      _error = widget.pilot
+          ? 'Unable to sign in with those credentials.'
+          : 'Local sign-in failed (${error.code}).';
+    } on TimeoutException {
       _error =
-          'Could not save the demo profile. Check the local emulators and try again.';
+          'Sign-in took too long. Check your connection or open offline practice.';
+    } catch (_) {
+      _error = 'Sign-in is unavailable. Try again or open offline practice.';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  Future<void> _saveProfile(User user, String email) async {
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'name': user.isAnonymous ? 'Demo guest' : email.split('@').first,
+        'lastSeen': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true)).timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Auth is sufficient for the shell and per-feature Firebase rules.
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => StreamBuilder<User?>(
+  Widget build(BuildContext context) =>
+      StreamBuilder<({User? user, bool allowed})>(
         stream: _session,
         builder: (context, session) {
-          if (!_busy && session.data != null) return widget.child;
+          final data = session.data;
+          if (!_busy &&
+              !session.hasError &&
+              data?.allowed == true &&
+              data?.user != null &&
+              data?.user?.uid == _auth.currentUser?.uid) {
+            return KeyedSubtree(
+                key: ValueKey(data!.user!.uid), child: widget.child);
+          }
+          final denied =
+              widget.pilot && (session.hasError || data?.allowed == false);
+          final textTheme = Theme.of(context).textTheme;
           return Scaffold(
-            appBar: AppBar(title: const Text('ResQ · Local preview')),
+            appBar: AppBar(
+                title: const Text('ResQ'), actions: const [AppearanceButton()]),
             body: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
@@ -82,51 +122,93 @@ class _LocalPreviewAccountState extends State<LocalPreviewAccount> {
                   shrinkWrap: true,
                   padding: const EdgeInsets.all(24),
                   children: [
-                    Text('Open the ResQ dashboard',
-                        style: Theme.of(context).textTheme.headlineSmall),
+                    Text(widget.pilot ? 'ResQ pilot' : 'Local preview',
+                        style: textTheme.displayMedium),
                     const SizedBox(height: 8),
-                    const Text(
-                        'Portfolio prototype. Use fictional data. Reports stay in the local Firebase emulators and do not reach responders.'),
+                    Text(widget.pilot
+                        ? 'Sign in with an account provided by your pilot organizer.'
+                        : 'Use fictional data. Reports stay on this computer and do not reach responders.'),
                     const SizedBox(height: 20),
-                    FilledButton.icon(
-                      onPressed:
-                          _busy ? null : () => _submit(_AccountAction.guest),
-                      icon: const Icon(Icons.dashboard_outlined),
-                      label: const Text('Open as demo guest'),
+                    if (widget.pilot)
+                      OutlinedButton.icon(
+                        onPressed: () => openIndiaEmergencyDialer(context),
+                        icon: const Icon(Icons.call_outlined),
+                        label: const Text('Dial 112 (India)'),
+                      ),
+                    if (widget.pilot)
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const NearbyChatScreen(),
+                          ),
+                        ),
+                        icon: const Icon(Icons.bluetooth_connected),
+                        label: const Text('Open offline nearby chat'),
+                      ),
+                    if (!widget.pilot)
+                      FilledButton.icon(
+                        onPressed:
+                            _busy ? null : () => _submit(_AccountAction.guest),
+                        icon: const Icon(Icons.arrow_forward),
+                        label: const Text('Open as demo guest'),
+                      ),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => const DemoScreen()),
+                      ),
+                      child: const Text('Open offline practice'),
                     ),
-                    const SizedBox(height: 20),
-                    TextField(
-                      controller: _email,
-                      enabled: !_busy,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                          labelText: 'Test email',
-                          hintText: 'demo@example.test'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _password,
-                      enabled: !_busy,
-                      obscureText: true,
-                      decoration:
-                          const InputDecoration(labelText: 'Test password'),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 12,
-                      children: [
-                        OutlinedButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _submit(_AccountAction.create),
-                            child: const Text('Create test account')),
-                        TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _submit(_AccountAction.signIn),
-                            child: const Text('Sign in')),
-                      ],
-                    ),
+                    if (denied) ...[
+                      const Text(
+                          'This account could not be verified for pilot access.'),
+                      TextButton(
+                          onPressed: _auth.signOut,
+                          child: const Text('Sign out')),
+                    ],
+                    if (!denied) ...[
+                      const SizedBox(height: 16),
+                      const Divider(),
+                      const SizedBox(height: 12),
+                      Text(widget.pilot ? 'Pilot account' : 'Test account',
+                          style: textTheme.titleMedium),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _email,
+                        enabled: !_busy,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                            labelText: widget.pilot ? 'Email' : 'Test email',
+                            hintText:
+                                widget.pilot ? null : 'demo@example.test'),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _password,
+                        enabled: !_busy,
+                        obscureText: true,
+                        decoration: InputDecoration(
+                            labelText:
+                                widget.pilot ? 'Password' : 'Test password'),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 12,
+                        children: [
+                          if (!widget.pilot)
+                            OutlinedButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _submit(_AccountAction.create),
+                                child: const Text('Create test account')),
+                          TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _submit(_AccountAction.signIn),
+                              child: const Text('Sign in')),
+                        ],
+                      ),
+                    ],
                     if (_busy) const LinearProgressIndicator(),
                     if (_error case final error?)
                       Text(error,
@@ -144,17 +226,6 @@ class _LocalPreviewAccountState extends State<LocalPreviewAccount> {
 enum PreviewTool {
   mesh('Offline mesh', 'Nearby transport', Icons.bluetooth_connected,
       'Simulate how a fictional SOS could move between nearby devices. No Bluetooth transmission occurs.'),
-  ai('AI assistance', 'AI provider', Icons.support_agent,
-      'Sample question: How can I prepare for a drill? Sample response: Write down a meeting point and review it with your household.'),
-  community(
-      'Community',
-      'Community workflow',
-      Icons.volunteer_activism_outlined,
-      'Training request: Help organize supplies at the fictional West Hall drill.'),
-  incidents('Local incidents', 'Local incidents', Icons.location_on_outlined,
-      'Fictional incident: A water outage at West Hall was reported during the exercise.'),
-  disaster('Disaster mode', 'Disaster conditions', Icons.warning_amber_rounded,
-      'Fictional broadcast: Heavy rain is expected in the exercise area. Risk is marked high. Route B is the sample evacuation route.'),
   conflict('War mode', 'Conflict mode', Icons.shield_outlined,
       'Fictional alert: The exercise area is closed. The training check-in point is West Hall.'),
   translate('Translate', 'Translation', Icons.translate,
@@ -200,30 +271,19 @@ class _LocalPreviewToolState extends State<LocalPreviewTool> {
             subtitle: Text(tool.sample),
           ),
         ),
-        if (tool == PreviewTool.mesh || tool == PreviewTool.community) ...[
+        if (tool == PreviewTool.mesh) ...[
           const SizedBox(height: 12),
           FilledButton(
             onPressed: () => setState(() => _acted = !_acted),
-            child: Text(switch (tool) {
-              PreviewTool.mesh =>
-                _acted ? 'Reset simulation' : 'Simulate SOS relay',
-              _ => _acted ? 'Withdraw demo offer' : 'I can help',
-            }),
+            child: Text(_acted ? 'Reset simulation' : 'Simulate SOS relay'),
           ),
           if (_acted)
             Semantics(
               liveRegion: true,
-              child: Text(tool == PreviewTool.mesh
-                  ? 'Simulation: training report received by Peer B and relayed to Peer C.'
-                  : 'Demo offer recorded for this screen. No message was sent.'),
+              child: const Text(
+                  'Simulation: training report received by Peer B and relayed to Peer C.'),
             ),
         ],
-        if (tool == PreviewTool.ai)
-          TextButton.icon(
-            onPressed: () => Navigator.of(context).pushNamed('/voice_agent'),
-            icon: const Icon(Icons.mic_none),
-            label: const Text('Open voice assistance preview'),
-          ),
       ],
     );
     return widget.inShell

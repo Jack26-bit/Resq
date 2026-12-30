@@ -10,10 +10,16 @@ import '../services/sos_outbox.dart';
 
 /// A deliberately local emergency contact card, with no automatic messaging.
 class ReadinessScreen extends StatefulWidget {
-  const ReadinessScreen({super.key, this.pendingCount, this.retrySync});
+  const ReadinessScreen({
+    super.key,
+    this.pendingCount,
+    this.retrySync,
+    this.cardOnly = false,
+  });
 
   final Future<int> Function()? pendingCount;
   final Future<void> Function()? retrySync;
+  final bool cardOnly;
 
   @override
   State<ReadinessScreen> createState() => _ReadinessScreenState();
@@ -38,16 +44,18 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.pendingCount == null) {
-      OfflineMeshService().activeReport.addListener(_onUploadChanged);
-    }
     _load();
-    _refresh();
+    if (!widget.cardOnly) {
+      if (widget.pendingCount == null) {
+        OfflineMeshService().activeReport.addListener(_onUploadChanged);
+      }
+      _refresh();
+    }
   }
 
   @override
   void dispose() {
-    if (widget.pendingCount == null) {
+    if (!widget.cardOnly && widget.pendingCount == null) {
       OfflineMeshService().activeReport.removeListener(_onUploadChanged);
     }
     _name.dispose();
@@ -269,64 +277,66 @@ class _ReadinessScreenState extends State<ReadinessScreen> {
                   ],
                 ),
               ),
-            const SizedBox(height: 32),
-            Text('SOS device queue', style: theme.titleLarge),
-            const SizedBox(height: 8),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _queueBusy
-                    ? 'Checking device queue…'
-                    : _queueError ??
-                        (_pending == 0
-                            ? 'No reports in the local queue.'
-                            : '$_pending report(s) awaiting sync or attachment upload.'),
+            if (!widget.cardOnly) ...[
+              const SizedBox(height: 32),
+              Text('SOS device queue', style: theme.titleLarge),
+              const SizedBox(height: 8),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _queueBusy
+                      ? 'Checking device queue…'
+                      : _queueError ??
+                          (_pending == 0
+                              ? 'No reports in the local queue.'
+                              : '$_pending report(s) awaiting sync or attachment upload.'),
+                ),
               ),
-            ),
-            if (_states != null)
-              for (final entry in _states!.entries)
-                Text('${entry.key}: ${entry.value}'),
-            const Text(
-              'Nearby receipt: not available. Cloud saved means storage only; not responder receipt.',
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'A report leaving the queue does not confirm a responder received it or that help is coming. Retry happens while the app is open. Call official emergency services directly whenever possible.',
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: _queueBusy ? null : () => _refresh(),
-              child: const Text('Refresh queue'),
-            ),
-            OutlinedButton(
-              onPressed: _queueBusy ? null : () => _refresh(retry: true),
-              child: const Text('Retry sync and check queue'),
-            ),
-            if (widget.pendingCount == null)
-              StreamBuilder<User?>(
-                stream: FirebaseAuth.instance.authStateChanges(),
-                builder: (context, auth) {
-                  if (_queueOwner == null || auth.data?.uid != _queueOwner) {
-                    return const SizedBox.shrink();
-                  }
-                  return ValueListenableBuilder<String?>(
-                    valueListenable: OfflineMeshService().activeReport,
-                    builder: (context, active, _) {
-                      return Column(children: [
-                        for (final report in _reports)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(report.deviceStatus(
-                              DateTime.now().toUtc(),
-                              uploading: active == report.id,
-                            )),
-                            subtitle: Text('Report ID: ${report.id}'),
-                          ),
-                      ]);
-                    },
-                  );
-                },
+              if (_states != null)
+                for (final entry in _states!.entries)
+                  Text('${entry.key}: ${entry.value}'),
+              const Text(
+                'Nearby receipt: not available. Cloud saved means storage only; not responder receipt.',
               ),
+              const SizedBox(height: 8),
+              const Text(
+                'A report leaving the queue does not confirm a responder received it or that help is coming. Retry happens while the app is open. Call official emergency services directly whenever possible.',
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _queueBusy ? null : () => _refresh(),
+                child: const Text('Refresh queue'),
+              ),
+              OutlinedButton(
+                onPressed: _queueBusy ? null : () => _refresh(retry: true),
+                child: const Text('Retry sync and check queue'),
+              ),
+              if (widget.pendingCount == null)
+                StreamBuilder<User?>(
+                  stream: FirebaseAuth.instance.authStateChanges(),
+                  builder: (context, auth) {
+                    if (_queueOwner == null || auth.data?.uid != _queueOwner) {
+                      return const SizedBox.shrink();
+                    }
+                    return ValueListenableBuilder<String?>(
+                      valueListenable: OfflineMeshService().activeReport,
+                      builder: (context, active, _) {
+                        return Column(children: [
+                          for (final report in _reports)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(report.deviceStatus(
+                                DateTime.now().toUtc(),
+                                uploading: active == report.id,
+                              )),
+                              subtitle: Text('Report ID: ${report.id}'),
+                            ),
+                        ]);
+                      },
+                    );
+                  },
+                ),
+            ],
           ],
         ),
       ),
