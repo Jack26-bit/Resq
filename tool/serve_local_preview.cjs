@@ -1,9 +1,14 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pipeline } = require('node:stream');
+const { createPreviewAi } = require('./preview_ai.cjs');
+const { handleNearbyPlaces } = require('./preview_places.cjs');
 
 const root = path.resolve(__dirname, '../build/web');
+const deviceApk = path.resolve(__dirname, '../build/delivery/ResQ.apk');
 const port = 8082;
+const handleAi = createPreviewAi();
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -50,14 +55,45 @@ http.createServer((request, response) => {
     response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
     response.end(request.method === 'HEAD' ? undefined : body);
   };
+  let pathname;
+  let url;
+  try {
+    url = new URL(request.url, 'http://localhost');
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    return send(400, 'text/plain', 'Invalid URL');
+  }
+  if (pathname.startsWith('/api/ai/') || pathname === '/api/places') {
+    const api = pathname === '/api/places'
+      ? () => handleNearbyPlaces(request, response, url)
+      : () => handleAi(request, response, pathname);
+    void Promise.resolve().then(api).catch(() => {
+      if (!response.headersSent) {
+        send(500, contentTypes['.json'], '{"error":"Local service unavailable."}');
+      } else {
+        response.destroy();
+      }
+    });
+    return;
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return send(405, 'text/plain', 'Method not allowed');
   }
-  let pathname;
-  try {
-    pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-  } catch {
-    return send(400, 'text/plain', 'Invalid URL');
+  if (pathname === '/download/ResQ.apk') {
+    fs.stat(deviceApk, (error, details) => {
+      if (error || !details.isFile()) {
+        return send(404, 'text/plain', 'ResQ APK has not been packaged.');
+      }
+      response.writeHead(200, {
+        'Content-Type': 'application/vnd.android.package-archive',
+        'Content-Disposition': 'attachment; filename="ResQ.apk"',
+        'Content-Length': details.size,
+        'Cache-Control': 'no-store',
+      });
+      if (request.method === 'HEAD') return response.end();
+      pipeline(fs.createReadStream(deviceApk), response, () => {});
+    });
+    return;
   }
   if (pathname === '/mobile' || pathname === '/mobile/') {
     return send(200, contentTypes['.html'], mobileFrame);

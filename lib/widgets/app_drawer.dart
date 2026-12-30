@@ -5,9 +5,10 @@ import '../theme/colors.dart';
 
 /// Reusable tactical drawer used across all shell screens.
 class AppDrawer extends StatefulWidget {
-  const AppDrawer({super.key, this.localPreview = false});
+  const AppDrawer({super.key, this.localPreview = false, this.pilot = false});
 
   final bool localPreview;
+  final bool pilot;
 
   @override
   State<AppDrawer> createState() => _AppDrawerState();
@@ -175,7 +176,27 @@ class _AppDrawerState extends State<AppDrawer> {
                 _showAddFamilyMemberDialog(context);
               },
             ),
-            if (widget.localPreview) ...[
+            if (widget.localPreview || widget.pilot) ...[
+              ListTile(
+                leading: const Icon(Icons.privacy_tip_outlined),
+                title: const Text('Privacy and account data'),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.pushNamed('/privacy');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.inbox_outlined),
+                title: Text(
+                    widget.pilot ? 'Responder inbox' : 'Test responder inbox'),
+                subtitle: const Text('Authorized accounts only'),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.pushNamed('/responder');
+                },
+              ),
               ListTile(
                 leading: const Icon(Icons.school_outlined),
                 title: const Text('SOS training simulation'),
@@ -187,11 +208,13 @@ class _AppDrawerState extends State<AppDrawer> {
               ),
               ListTile(
                 leading: const Icon(Icons.logout),
-                title: const Text('Sign out of local preview'),
+                title: Text(
+                    widget.pilot ? 'Sign out' : 'Sign out of local preview'),
                 onTap: () async {
                   final navigator = Navigator.of(context);
                   await FirebaseAuth.instance.signOut();
-                  if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
+                  if (navigator.mounted)
+                    navigator.popUntil((route) => route.isFirst);
                 },
               ),
             ],

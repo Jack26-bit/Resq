@@ -10,37 +10,44 @@ import 'nearby_places_screen.dart' show openMapsSearch;
 /// Experimental owner-only report list. Map tiles require a separate explicit
 /// action; there is no GPS request, invented location, or responder claim.
 class LiveMapScreen extends StatelessWidget {
-  const LiveMapScreen({super.key, this.localPreview = false});
+  const LiveMapScreen(
+      {super.key, this.localPreview = false, this.pilot = false});
   final bool localPreview;
+  final bool pilot;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('My reports')),
-    body: StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
-      builder: (context, snapshot) {
-        final user = snapshot.data;
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (user == null)
-          return const Center(child: Text('Device session required.'));
-        return _OwnerReports(
-          key: ValueKey(user.uid),
-          uid: user.uid,
-          localPreview: localPreview,
-        );
-      },
-    ),
-  );
+        appBar: AppBar(title: const Text('My reports')),
+        body: StreamBuilder<User?>(
+          stream: FirebaseAuth.instance.authStateChanges(),
+          builder: (context, snapshot) {
+            final user = snapshot.data;
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (user == null)
+              return const Center(child: Text('Device session required.'));
+            return _OwnerReports(
+              key: ValueKey(user.uid),
+              uid: user.uid,
+              localPreview: localPreview,
+              pilot: pilot,
+            );
+          },
+        ),
+      );
 }
 
 class _OwnerReports extends StatefulWidget {
   const _OwnerReports({
-    super.key, required this.uid, required this.localPreview,
+    super.key,
+    required this.uid,
+    required this.localPreview,
+    required this.pilot,
   });
   final String uid;
   final bool localPreview;
+  final bool pilot;
   @override
   State<_OwnerReports> createState() => _OwnerReportsState();
 }
@@ -106,17 +113,13 @@ class _OwnerReportsState extends State<_OwnerReports> {
               const Text(
                 'Your saved reports. Responder actions do not dispatch official help.',
               ),
-            ),
-          if (locations.isNotEmpty && (kIsWeb || widget.localPreview))
-            const Text(
-              'Map tiles are disabled in the local preview and on web pending authorized provider configuration.',
-            ),
-          if (locations.isNotEmpty && !kIsWeb && !widget.localPreview) ...[
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: () => setState(() => _showTiles = !_showTiles),
-              child: Text(
-                _showTiles ? 'Hide map tiles' : 'Enable optional map tiles',
+              const SizedBox(height: 12),
+              Text(
+                metadata.hasPendingWrites
+                    ? 'Local pending writes'
+                    : metadata.isFromCache
+                        ? 'Cached records; not verified current'
+                        : 'Server snapshot; storage only',
               ),
               const SizedBox(height: 12),
               if (docs.isEmpty)

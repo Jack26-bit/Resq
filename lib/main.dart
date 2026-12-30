@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
-import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -14,6 +13,9 @@ import 'screens/emergency_tools.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'screens/demo_screen.dart';
+import 'screens/ai_help_screen.dart';
+import 'screens/community_screen.dart';
+import 'screens/nearby_places_screen.dart';
 import 'screens/local_preview_screen.dart';
 import 'theme/colors.dart';
 import 'theme/appearance.dart';
@@ -30,6 +32,7 @@ import 'widgets/shared.dart';
 import 'widgets/app_drawer.dart';
 import 'services/offline_mesh_service.dart';
 import 'screens/local_image_scan_screen.dart';
+import 'screens/device_home_screen.dart';
 
 final GlobalKey<NavigatorState> globalNavigatorKey =
     GlobalKey<NavigatorState>();
@@ -46,46 +49,116 @@ class ResqApp extends StatefulWidget {
   // including via an initial route or deep link.
   static const experimentalEnabled = bool.fromEnvironment('RESQ_EXPERIMENTAL');
   static const localPreview = bool.fromEnvironment('RESQ_LOCAL_PREVIEW');
+  static const devicePackage = bool.fromEnvironment('RESQ_DEVICE_PACKAGE');
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'ResQ',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
-        darkTheme: buildTheme(),
-        themeMode: ThemeMode.dark,
-        home: localPreview ? const _LocalPreviewEntry() : const _DemoEntry(),
-        onUnknownRoute: (_) => MaterialPageRoute<void>(
-            builder: (_) =>
-                localPreview ? const _LocalPreviewEntry() : const _DemoEntry()),
+  State<ResqApp> createState() => _ResqAppState();
+}
+
+class _ResqAppState extends State<ResqApp> {
+  final _appearance = Appearance();
+
+  @override
+  void initState() {
+    super.initState();
+    _appearance.restore();
+  }
+
+  @override
+  void dispose() {
+    _appearance.dispose();
+    super.dispose();
+  }
+
+  Widget _entry() =>
+      ResqApp.devicePackage && ResqApp.localPreview && androidDevice
+          ? DeviceHomeScreen(workspace: (_) => const _LocalPreviewEntry())
+          : ResqApp.localPreview &&
+                  (!kIsWeb || Uri.base.queryParameters['practice'] != '1')
+              ? const _LocalPreviewEntry()
+              : pilotBuild && !ResqApp.localPreview
+                  ? const _LocalPreviewEntry(pilot: true)
+                  : const _DemoEntry();
+
+  @override
+  Widget build(BuildContext context) => AppearanceScope(
+        appearance: _appearance,
+        child: ValueListenableBuilder<ThemeMode>(
+          valueListenable: _appearance,
+          builder: (context, mode, _) => MaterialApp(
+            title: 'ResQ',
+            debugShowCheckedModeBanner: false,
+            theme: buildTheme(brightness: Brightness.light),
+            darkTheme: buildTheme(),
+            themeMode: mode,
+            home: _entry(),
+            onUnknownRoute: (_) =>
+                MaterialPageRoute<void>(builder: (_) => _entry()),
+          ),
+        ),
       );
 }
 
 class _LocalPreviewEntry extends StatefulWidget {
-  const _LocalPreviewEntry();
+  const _LocalPreviewEntry({this.pilot = false});
+
+  final bool pilot;
 
   @override
   State<_LocalPreviewEntry> createState() => _LocalPreviewEntryState();
 }
 
 class _LocalPreviewEntryState extends State<_LocalPreviewEntry> {
-  late final _ready = _connect();
+  static Future<void>? _previewStartup;
+  late final Future<void> _ready = _connect();
 
   Future<void> _connect() async {
+    final startup = widget.pilot
+        ? _configureFirebase()
+        : (_previewStartup ??= _configureFirebase());
+    try {
+      await startup.timeout(const Duration(seconds: 12));
+    } on FirebaseException {
+      if (identical(_previewStartup, startup)) _previewStartup = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _configureFirebase() async {
+    if (widget.pilot) {
+      final options = DefaultFirebaseOptions.currentPlatform;
+      if (!androidDevice ||
+          options.projectId != pilotProject ||
+          pilotProject.startsWith('demo-')) {
+        throw StateError(
+            'Pilot Firebase configuration does not match this build.');
+      }
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(options: options);
+      }
+      if (Firebase.app().options.projectId != pilotProject) {
+        throw StateError('Unexpected Firebase project.');
+      }
+      FirebaseFirestore.instance.settings =
+          const Settings(persistenceEnabled: false);
+      OfflineMeshService().start();
+      return;
+    }
     // Android reaches these loopback ports via adb reverse. The debug build
     // has a separate application ID and does not include hosted config.
     const host = '127.0.0.1';
     final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-    await Firebase.initializeApp(
-        options: FirebaseOptions(
-      apiKey: 'demo-resq-local-key',
-      appId: android
-          ? '1:123456789:android:123456789abcdef'
-          : '1:123456789:web:123456789abcdef',
-      messagingSenderId: '123456789',
-      projectId: 'demo-resq-local',
-      storageBucket: 'demo-resq-local.appspot.com',
-    ));
+    if (Firebase.apps.isEmpty)
+      await Firebase.initializeApp(
+          options: FirebaseOptions(
+        apiKey: 'demo-resq-local-key',
+        appId: android
+            ? '1:123456789:android:123456789abcdef'
+            : '1:123456789:web:123456789abcdef',
+        messagingSenderId: '123456789',
+        projectId: 'demo-resq-local',
+        storageBucket: 'demo-resq-local.appspot.com',
+      ));
     await FirebaseAuth.instance
         .useAuthEmulator(host, 19099, automaticHostMapping: false);
     FirebaseFirestore.instance
@@ -102,12 +175,46 @@ class _LocalPreviewEntryState extends State<_LocalPreviewEntry> {
           if (snapshot.connectionState != ConnectionState.done ||
               snapshot.hasError) {
             return Scaffold(
+              appBar: AppBar(
+                  title: const Text('ResQ'),
+                  actions: const [AppearanceButton()]),
               body: Center(
-                child: snapshot.hasError
-                    ? const Text(
-                        'Local Firebase preview could not initialize. Reload to retry.')
-                    : const CircularProgressIndicator(),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      Text(snapshot.hasError
+                          ? widget.pilot
+                              ? 'Pilot services could not start. Check the Firebase configuration.'
+                              : 'Local services could not start. Run the local launcher and reopen this page.'
+                          : 'Starting local services…'),
+                      const SizedBox(height: 12),
+                      if (!snapshot.hasError) const LinearProgressIndicator(),
+                      if (widget.pilot)
+                        OutlinedButton.icon(
+                          onPressed: () => openIndiaEmergencyDialer(context),
+                          icon: const Icon(Icons.call_outlined),
+                          label: const Text('Dial 112 (India)'),
+                        ),
+                      OutlinedButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) => const DemoScreen()),
+                        ),
+                        child: const Text('Open offline practice'),
+                      ),
+                    ],
+                  ),
+                ),
               ),
+            );
+          }
+          if (widget.pilot) {
+            return const LocalPreviewAccount(
+              pilot: true,
+              child: _ExperimentalApp(pilot: true),
             );
           }
           return const _ExperimentalApp(localPreview: true);
@@ -180,9 +287,12 @@ class _DemoEntryState extends State<_DemoEntry> {
 }
 
 class _ExperimentalApp extends StatelessWidget {
-  const _ExperimentalApp({this.localPreview = false});
+  const _ExperimentalApp({this.localPreview = false, this.pilot = false});
 
   final bool localPreview;
+
+  final bool pilot;
+  bool get _serviceTools => localPreview || pilot;
 
   Widget _signedIn(Widget child) =>
       FirebaseAuth.instance.currentUser == null ? const SignupScreen() : child;
@@ -190,34 +300,59 @@ class _ExperimentalApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
         navigatorKey: globalNavigatorKey,
-        title: 'ResQ experimental',
+        title: 'ResQ',
         debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
+        theme: buildTheme(brightness: Brightness.light),
         darkTheme: buildTheme(),
-        themeMode: ThemeMode.dark,
+        themeMode: AppearanceScope.of(context)?.value ?? ThemeMode.dark,
         initialRoute: '/',
         routes: {
           '/': (_) => localPreview
               ? const LocalPreviewAccount(child: AppShell(localPreview: true))
-              : const SignupScreen(),
+              : pilot
+                  ? const AppShell(pilot: true)
+                  : const SignupScreen(),
           '/login': (_) => const LoginScreen(),
-          '/home': (_) => _signedIn(AppShell(localPreview: localPreview)),
+          '/home': (_) =>
+              _signedIn(AppShell(localPreview: localPreview, pilot: pilot)),
           '/readiness': (_) => _signedIn(const ReadinessScreen()),
-          '/map': (_) => _signedIn(LiveMapScreen(localPreview: localPreview)),
-          '/sos': (_) =>
-              _signedIn(AppShell(initialIndex: 1, localPreview: localPreview)),
-          '/ai_help': (_) => _tool(PreviewTool.ai),
-          '/community': (_) => _tool(PreviewTool.community),
-          '/local': (_) => _tool(PreviewTool.incidents),
-          '/disaster': (_) => _tool(PreviewTool.disaster),
+          '/map': (_) => _signedIn(
+              LiveMapScreen(localPreview: localPreview, pilot: pilot)),
+          '/sos': (_) => _signedIn(AppShell(
+              initialIndex: 1, localPreview: localPreview, pilot: pilot)),
+          '/ai_help': (_) => _serviceTools
+              ? _signedIn(const AiHelpScreen())
+              : const _PendingTool('AI provider'),
+          '/community': (_) => _serviceTools
+              ? _signedIn(const CommunityScreen())
+              : const _PendingTool('Community workflow'),
+          if (_serviceTools)
+            '/nearby': (_) => _signedIn(
+                pilot ? const PilotPlacesScreen() : const NearbyPlacesScreen()),
+          '/local': (_) => _serviceTools
+              ? _signedIn(const CommunityScreen(safetyOnly: true))
+              : const _PendingTool('Local incidents'),
+          '/disaster': (_) => _serviceTools
+              ? _signedIn(const CommunityScreen(safetyOnly: true))
+              : const _PendingTool('Disaster conditions'),
           '/war': (_) => _tool(PreviewTool.conflict),
           '/translate': (_) => localPreview
               ? _tool(PreviewTool.translate)
               : _signedIn(const TranslateScreen()),
           '/voice_agent': (_) => _tool(PreviewTool.voice),
-          '/scan': (_) => _tool(PreviewTool.scan),
-          '/mesh': (_) => _tool(PreviewTool.mesh),
-          if (localPreview) '/training': (_) => const DemoScreen(),
+          '/scan': (_) => _serviceTools && androidDevice
+              ? _signedIn(const LocalImageScanScreen())
+              : _tool(PreviewTool.scan),
+          '/mesh': (_) => _serviceTools && androidDevice
+              ? _signedIn(const NearbyChatScreen())
+              : _tool(PreviewTool.mesh),
+          if (_serviceTools) '/training': (_) => const DemoScreen(),
+          if (_serviceTools)
+            '/privacy': (_) =>
+                _signedIn(PrivacyScreen(localPreview: localPreview)),
+          if (_serviceTools)
+            '/responder': (_) =>
+                _signedIn(ResponderInboxScreen(localPreview: localPreview)),
         },
       );
 
@@ -246,7 +381,13 @@ class AppShell extends StatefulWidget {
   final int initialIndex;
   final bool localPreview;
 
-  const AppShell({super.key, this.initialIndex = 0, this.localPreview = false});
+  final bool pilot;
+
+  const AppShell(
+      {super.key,
+      this.initialIndex = 0,
+      this.localPreview = false,
+      this.pilot = false});
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -264,17 +405,23 @@ class _AppShellState extends State<AppShell> {
                 onOpenSos: () => _selectTab(1),
                 onOpenMesh: () => _selectTab(2),
                 localPreview: widget.localPreview,
+                pilot: widget.pilot,
               )
             : const SizedBox.shrink(),
-        _visited.contains(1) ? const SosScreen() : const SizedBox.shrink(),
-        _visited.contains(2)
-            ? widget.localPreview
-                ? const LocalPreviewTool(PreviewTool.mesh, inShell: true)
-                : const _PendingTool('Nearby transport')
+        _visited.contains(1)
+            ? SosScreen(
+                nearbyAlerts:
+                    androidDevice && (widget.localPreview || widget.pilot),
+              )
+            : const SizedBox.shrink(),
+        _navIndex == 2 && (widget.localPreview || widget.pilot)
+            ? androidDevice
+                ? const NearbyChatScreen(inShell: true)
+                : const LocalPreviewTool(PreviewTool.mesh, inShell: true)
             : const SizedBox.shrink(),
         _visited.contains(3)
-            ? widget.localPreview
-                ? const LocalPreviewTool(PreviewTool.ai, inShell: true)
+            ? (widget.localPreview || widget.pilot)
+                ? const AiHelpScreen(inShell: true)
                 : const _PendingTool('AI provider')
             : const SizedBox.shrink(),
       ];
@@ -296,17 +443,11 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: C.bg,
-      drawer: AppDrawer(localPreview: widget.localPreview),
+      drawer: AppDrawer(localPreview: widget.localPreview, pilot: widget.pilot),
       body: Column(
         children: [
-          const ResqShellHeader(),
-          if (widget.localPreview)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Text(
-                  'LOCAL DEMO · For training only. No emergency dispatch.'),
-            ),
+          ResqShellHeader(
+              localPreview: widget.localPreview, pilot: widget.pilot),
           Expanded(
             child: IndexedStack(index: _navIndex, children: _pages),
           ),
